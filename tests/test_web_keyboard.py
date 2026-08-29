@@ -97,6 +97,7 @@ def test_keyboard_smoke_actually_ran(harness_output: str):
         "admission:",
         "usage:",
         "evalqueue:",
+        "protocol:",
         "first run:",
         "hint:",
         "paste:",
