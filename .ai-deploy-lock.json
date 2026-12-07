@@ -1,5 +1,5 @@
 {
-  "canonical_payload_sha256": "03477a3fc5f98f26164b1f1e2ee7f9593dd095554811b0dbcff3008eaa93505b",
+  "canonical_payload_sha256": "649dbf59f17f5a273babc95f46fbcb8362a10a911bd52dda7689f9a9073328bc",
   "deployed_files": [
     {
       "canonical_relative_path": "canonical/meta/init.md",
@@ -15,8 +15,8 @@
     },
     {
       "canonical_relative_path": "canonical/meta/taskfile.md",
-      "canonical_sha256": "dc1011a59f47c96593e7d4301a2dd232758f1526085346bdc91aa40a2d26d1ef",
-      "canonical_size_bytes": 12845,
+      "canonical_sha256": "abf2797fb02a53493e9c06bced0f31b6a087a6089e75b4c155edd8b9aff690cb",
+      "canonical_size_bytes": 12972,
       "target_relative_path": ".ai-protocol/meta/taskfile.md"
     },
     {
@@ -57,14 +57,14 @@
     },
     {
       "canonical_relative_path": "canonical/workflow/rolemapping.md",
-      "canonical_sha256": "1d7a1c1b6e5227b2a882a99e1d48e8264de892f66b7c66af81fd289b3cd558a2",
-      "canonical_size_bytes": 6553,
+      "canonical_sha256": "664dae788e4376d4f4089d88d8700ed06b146f7c56cbe57f53f5e9d4e852138b",
+      "canonical_size_bytes": 6976,
       "target_relative_path": ".ai-protocol/workflow/rolemapping.md"
     },
     {
       "canonical_relative_path": "canonical/workflow/runbook.md",
-      "canonical_sha256": "1a3fa7f90a5214d0e022516d1b45fbb2b91b71de41e2d54984737ff176cde515",
-      "canonical_size_bytes": 13355,
+      "canonical_sha256": "514bf08ce523a50f164984a56a97c779bc390509b87e28ced9a3a80c5d84f57e",
+      "canonical_size_bytes": 15123,
       "target_relative_path": ".ai-protocol/workflow/runbook.md"
     },
     {
@@ -81,8 +81,8 @@
     },
     {
       "canonical_relative_path": "canonical/claude/hooks/session-start-housekeeping-check.sh",
-      "canonical_sha256": "8931737b9356ea26146d1ce6a5465fc85764b755f3d99a78a3b3dfb6f227c518",
-      "canonical_size_bytes": 6208,
+      "canonical_sha256": "d91f367f35f9857a488d895767231a96b5e19fd61a4958846cca9575d4c54a9a",
+      "canonical_size_bytes": 8607,
       "target_relative_path": ".claude/hooks/session-start-housekeeping-check.sh"
     },
     {
@@ -153,8 +153,8 @@
     },
     {
       "canonical_relative_path": "canonical/codex/README.md",
-      "canonical_sha256": "a0682723de0c4c063c14134f4d1dc5f1baee1eb95cdb7166e9ab06aa891131ec",
-      "canonical_size_bytes": 5532,
+      "canonical_sha256": "276c8ef7ee09a8b102a4322306a2a4a6a79a867896bf75547f74322392e34a0a",
+      "canonical_size_bytes": 5558,
       "target_relative_path": ".codex/README.md"
     },
     {
@@ -165,8 +165,8 @@
     },
     {
       "canonical_relative_path": "canonical/codex/hooks/session-start.sh",
-      "canonical_sha256": "b72cff88540dfeaa8a465b00f798fbfec1acdae90074710c1768458c6a0cbaad",
-      "canonical_size_bytes": 6662,
+      "canonical_sha256": "885ed25d8522432cd28395ea4c5d6fd7738427d02b3bfb743a669e1d33e1c5ec",
+      "canonical_size_bytes": 8837,
       "target_relative_path": ".codex/hooks/session-start.sh"
     },
     {
@@ -189,8 +189,8 @@
     },
     {
       "canonical_relative_path": "canonical/cursor/hooks/session-start.sh",
-      "canonical_sha256": "ca07c33e6a5d643163150919fefaff89e9e44b954802807d23b55a889b6133b6",
-      "canonical_size_bytes": 5114,
+      "canonical_sha256": "0dbe5b9ebbc93cc45d5af37f25e873de17e1c49db0531d4ce9bbace9c32bbca0",
+      "canonical_size_bytes": 7289,
       "target_relative_path": ".cursor/hooks/session-start.sh"
     },
     {
@@ -237,14 +237,14 @@
     },
     {
       "canonical_relative_path": "canonical/orchestrator/README.md",
-      "canonical_sha256": "cae17a57d060557bee89e6a676da06e0a8452038431071b62079dc09046a6e11",
-      "canonical_size_bytes": 42677,
+      "canonical_sha256": "550e5f2d3ab35c805047c6c04ed42c292d4ad3d0ac44184786c6cc23adab069b",
+      "canonical_size_bytes": 45949,
       "target_relative_path": ".mandrel/orchestrator/README.md"
     },
     {
       "canonical_relative_path": "canonical/orchestrator/orchestrator.py",
-      "canonical_sha256": "d5f43cfa7e38ea27ae687b32d6db137ee8ba58bd78da9dae161b78c5538f1326",
-      "canonical_size_bytes": 170949,
+      "canonical_sha256": "bf12ab35cd0c8085eae525602a39a9adab0289deef0cef90396f04aff6c1908f",
+      "canonical_size_bytes": 177278,
       "target_relative_path": ".mandrel/orchestrator/orchestrator.py"
     },
     {
@@ -711,8 +711,8 @@
     },
     {
       "canonical_relative_path": "canonical/orchestrator/test_loop_mock.py",
-      "canonical_sha256": "0315d886658d32f5f5c73d1bfe2296912bbb90ef2fc273cc4068a96d18db3af2",
-      "canonical_size_bytes": 142526,
+      "canonical_sha256": "9782179850003b7fbe2b1d5354c14820cbef9deb51e512723c39f15e82f33885",
+      "canonical_size_bytes": 156285,
       "target_relative_path": ".mandrel/orchestrator/test_loop_mock.py"
     },
     {
@@ -723,6 +723,6 @@
     }
   ],
   "schema_version": 1,
-  "source_git_commit": "abd3f117642a5530b45bbbc91731ca65325e36c6",
+  "source_git_commit": "65454868f3d9f2954e1cf09b1b5044291c179599",
   "source_repo": "mandrel"
 }
