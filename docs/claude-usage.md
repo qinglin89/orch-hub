@@ -32,6 +32,13 @@ keeps the result in its config file:
 ```
 
 orch-hub reads that file (read-only, whitelisted fields only) on every usage read.
+When its `fetchedAtMs` is newer than the historical store's observation time,
+the card displays that cache snapshot with its own timestamp and reported windows.
+An inactive five-hour window can be `null`; its older stored figure must not make
+a freshly measured weekly figure look stale. A new fetch also counts as a new
+observation when the percentages have not changed. The merged store remains the
+fallback when the cache is missing or unusable, and supplies any known plan name.
+
 When the cached fetch has gone stale, it runs
 
 ```

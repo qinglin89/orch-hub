@@ -1129,13 +1129,12 @@ def merge_observations(
     Returns ``None`` when nothing changed — an unchanged re-read, or a wholly
     stale/older candidate — so the caller writes nothing and the stored figures and
     their observation time stand. When something changed, ``observed_ts`` stays one
-    provider-level stamp — freshness is a single sampling moment, since both windows
-    arrive in one payload: the later stamp for a coherent same-window-set merge, the
+    provider-level stamp: the later stamp for a coherent same-window-set merge, the
     earlier one as a never-over-claim floor when a partial payload mixes two moments
-    (see below). Per-window freshness was considered and rejected: the real carrier
-    never samples one window without the other, so it would only ever duplicate this
-    stamp; the genuine per-window fact — whether a figure is still the open window's —
-    is the binary ``figure_instant`` vs ``resets_at`` the card already reads."""
+    (see below). The CLI cache can omit an inactive window entirely, so this merged
+    history can stay older than the latest coherent cache observation.
+    :meth:`UsageService._read_claude` prefers that newer observation for display
+    rather than dating its figures by this historical floor."""
     cand_by_key = {w.key: w for w in candidate.windows}
     merged: list[UsageWindow] = []
     for window in current.windows:
@@ -2008,26 +2007,47 @@ class UsageService:
         cannot improve on costs nothing. An unknown observation time (the empty store
         — no session has ever run, which is the case this carrier exists for) counts
         as due."""
-        for ingest in (self._ingest_cache, self._ingest_statusline):
-            try:
-                ingest()
-            except Exception:  # noqa: BLE001 — display-only; the stored observation still reads
-                pass
+        cached = None
+        try:
+            cached = self._ingest_cache()
+        except Exception:  # noqa: BLE001 — display-only; the stored observation still reads
+            pass
+        try:
+            self._ingest_statusline()
+        except Exception:  # noqa: BLE001 — one failed carrier cannot suppress the other
+            pass
         usage = claude_usage(self._store, now=now)
+        # A cache fetch is a coherent measurement with its own timestamp. The
+        # historical merge can retain an omitted, expired window and floor the
+        # shared timestamp indefinitely; it also ignores unchanged figures. Use
+        # the newer measured snapshot as a whole so old optional windows cannot
+        # make current figures stale or appear to predate their window's start.
+        # Keep the merged store as fallback and as the source of the plan name.
+        if cached is not None and _is_newer(cached.observed_ts, usage.observed_ts):
+            usage = ProviderUsage(
+                provider=PROVIDER_CLAUDE,
+                available=True,
+                plan=usage.plan,
+                windows=cached.windows,
+                observed_ts=cached.observed_ts,
+                stale=_is_stale(cached.observed_ts, now),
+            )
         if _older_than(usage.observed_ts, now, USAGE_CACHE_FRESH_SECONDS):
             self.request_claude_refresh()
         return usage
 
-    def _ingest_cache(self) -> None:
-        """Merge the CLI's own utilization cache into the store, per window.
+    def _ingest_cache(self) -> ClaudeObservation | None:
+        """Merge the CLI cache into historical storage and return its own snapshot.
 
         The primary carrier's read half, and it stands on its own: the CLI refreshes
         that file during the operator's ordinary interactive sessions too, so reading
         it every time is worthwhile whether or not this hub ever polls. Polling only
         covers the gap when nothing else has (:meth:`request_claude_refresh`)."""
         if self._collector is None:
-            return
-        self._merge_claude_observation(self._collector.read_cache())
+            return None
+        observation = self._collector.read_cache()
+        self._merge_claude_observation(observation)
+        return observation
 
     def _ingest_statusline(self) -> None:
         """Merge the statusLine sink's observation into the store, per window.

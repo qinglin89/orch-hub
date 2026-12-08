@@ -2220,6 +2220,80 @@ def test_service_does_not_ask_when_the_cli_just_fetched(tmp_path: Path) -> None:
     assert dispatch.queued == []
 
 
+def test_service_displays_a_fresh_weekly_cache_without_a_historical_five_hour_window(
+    tmp_path: Path,
+) -> None:
+    # An inactive five-hour window is null in the CLI cache. Keeping its old
+    # store entry floors the merged timestamp to last month and makes today's
+    # weekly figure look as though it predates the current weekly window.
+    cache = usage_cache()
+    cache["utilization"]["five_hour"] = None
+    fresh = dt.datetime.fromisoformat(CACHE_FETCHED_ISO) + dt.timedelta(seconds=30)
+    service, dispatch, _ = poll_service(tmp_path, cache=cache, now=fresh)
+    historical = _two_window_obs(
+        "2026-06-30T02:01:06+00:00", 1.0, 43.0,
+        five_reset="2026-06-30T06:50:00+00:00",
+        seven_reset="2026-07-31T22:00:00.494113+00:00",
+    )
+    service.store.record(historical)
+
+    claude = claude_of(service)
+
+    assert claude.available is True and claude.stale is False
+    assert claude.observed_ts == CACHE_FETCHED_ISO
+    assert [(w.key, w.used_percent) for w in claude.windows] == [("seven_day", 43.0)]
+    assert claude.plan == "max"  # the cache itself carries no plan name
+    assert dispatch.queued == []
+    # Historical fallback remains intact, including the expired five-hour figure.
+    assert service.store.latest() == historical
+
+
+def test_service_displays_a_new_cache_measurement_when_the_percentages_are_unchanged(
+    tmp_path: Path,
+) -> None:
+    fresh = dt.datetime.fromisoformat(CACHE_FETCHED_ISO) + dt.timedelta(seconds=30)
+    service, dispatch, path = poll_service(tmp_path, cache=usage_cache(), now=fresh)
+    cached = read_claude_usage_cache(path)
+    assert cached is not None
+    service.store.record(ClaudeObservation("2026-07-30T04:08:08Z", "max", cached.windows))
+
+    claude = claude_of(service)
+
+    assert claude.observed_ts == CACHE_FETCHED_ISO
+    assert claude.stale is False
+    assert [w.used_percent for w in claude.windows] == [8.0, 43.0]
+    assert dispatch.queued == []
+
+
+def test_service_does_not_replace_a_fresher_store_with_an_older_cache(tmp_path: Path) -> None:
+    fresh = dt.datetime.fromisoformat(CACHE_FETCHED_ISO) + dt.timedelta(seconds=180)
+    service, dispatch, path = poll_service(tmp_path, cache=usage_cache(), now=fresh)
+    cached = read_claude_usage_cache(path)
+    assert cached is not None
+    service.store.record(ClaudeObservation(fresh.isoformat(), "max", cached.windows))
+
+    claude = claude_of(service)
+
+    assert claude.observed_ts == fresh.isoformat()
+    assert claude.stale is False
+    assert dispatch.queued == []
+
+
+def test_service_keeps_a_stale_cache_dated_by_its_real_measurement(tmp_path: Path) -> None:
+    service, dispatch, path = poll_service(
+        tmp_path, cache=usage_cache(), now=CACHE_NOW + dt.timedelta(hours=2)
+    )
+    cached = read_claude_usage_cache(path)
+    assert cached is not None
+    service.store.record(ClaudeObservation("2026-07-30T04:08:08Z", "max", cached.windows))
+
+    claude = claude_of(service)
+
+    assert claude.observed_ts == CACHE_FETCHED_ISO
+    assert claude.stale is True
+    assert len(dispatch.queued) == 1
+
+
 def test_service_asks_for_a_refresh_when_nothing_has_ever_been_observed(tmp_path: Path) -> None:
     # The empty-store case: unknown observation time counts as due, which is what
     # makes the first Overview load on a fresh install fetch something.
