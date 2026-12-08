@@ -1,5 +1,5 @@
 {
-  "canonical_payload_sha256": "a6fd0ae24a114c4fcd23c13af0eb497d81c337089afaea6e1ed3c838aefd9ec6",
+  "canonical_payload_sha256": "55bcaf393887ca19072e8dbca9854e769dd121abfa47b853c82fff4eba887f6f",
   "deployed_files": [
     {
       "canonical_relative_path": "canonical/meta/init.md",
@@ -15,8 +15,8 @@
     },
     {
       "canonical_relative_path": "canonical/meta/taskfile.md",
-      "canonical_sha256": "abf2797fb02a53493e9c06bced0f31b6a087a6089e75b4c155edd8b9aff690cb",
-      "canonical_size_bytes": 12972,
+      "canonical_sha256": "a86a41ba61716d0b36a56129595a6746ef8e0e4fd2776592aeaa8aaf94011088",
+      "canonical_size_bytes": 13687,
       "target_relative_path": ".ai-protocol/meta/taskfile.md"
     },
     {
@@ -237,14 +237,14 @@
     },
     {
       "canonical_relative_path": "canonical/orchestrator/README.md",
-      "canonical_sha256": "1da72d311ac88df42a2c92a0a1f9039bd3ef52b6bfe6829ae370ff5c4498de1c",
-      "canonical_size_bytes": 45904,
+      "canonical_sha256": "cf1d51cec3631de57bacf14738fb52b7c6b3c737b84c2933db3d1fe14f1e0dc6",
+      "canonical_size_bytes": 46200,
       "target_relative_path": ".mandrel/orchestrator/README.md"
     },
     {
       "canonical_relative_path": "canonical/orchestrator/orchestrator.py",
-      "canonical_sha256": "5b5abceb6c234e7331580022388fe332a5007e02dbc26438221ad210d29fefb8",
-      "canonical_size_bytes": 177298,
+      "canonical_sha256": "80fdbb66bba21ff9b68df7534ed2f37681c45b73aec3212922e8d6700443cfbc",
+      "canonical_size_bytes": 181932,
       "target_relative_path": ".mandrel/orchestrator/orchestrator.py"
     },
     {
@@ -339,8 +339,8 @@
     },
     {
       "canonical_relative_path": "canonical/orchestrator/prompts/entry/conduct-annex.md",
-      "canonical_sha256": "aaafe31802afa7d90bba4b168ea52d74541967609a52616b4f96d6bce2b2c126",
-      "canonical_size_bytes": 2470,
+      "canonical_sha256": "286a29e0eba2f7f28c405cebe344e93d5719bb64e34e26826e3cdc36510c4a73",
+      "canonical_size_bytes": 2666,
       "target_relative_path": ".mandrel/orchestrator/prompts/entry/conduct-annex.md"
     },
     {
@@ -711,8 +711,8 @@
     },
     {
       "canonical_relative_path": "canonical/orchestrator/test_loop_mock.py",
-      "canonical_sha256": "19fc0936e6b29c21dd1eb098ca7773aa3b79c93e4d537e8fc4aae932eb2a29de",
-      "canonical_size_bytes": 156358,
+      "canonical_sha256": "f60927cc568ddee63deacafa096dff4ef8e6d1f768f0557802053407311035ab",
+      "canonical_size_bytes": 163259,
       "target_relative_path": ".mandrel/orchestrator/test_loop_mock.py"
     },
     {
@@ -723,6 +723,6 @@
     }
   ],
   "schema_version": 1,
-  "source_git_commit": "9d846bc47dbd113200ece1bac0b43dc0642189e1",
+  "source_git_commit": "7823f1e86bcb3e36430f42a8b8cf3c07f95df0b2",
   "source_repo": "mandrel"
 }
