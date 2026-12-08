@@ -1,5 +1,5 @@
 {
-  "canonical_payload_sha256": "649dbf59f17f5a273babc95f46fbcb8362a10a911bd52dda7689f9a9073328bc",
+  "canonical_payload_sha256": "a6fd0ae24a114c4fcd23c13af0eb497d81c337089afaea6e1ed3c838aefd9ec6",
   "deployed_files": [
     {
       "canonical_relative_path": "canonical/meta/init.md",
@@ -219,14 +219,14 @@
     },
     {
       "canonical_relative_path": "canonical/orchestrator/HANDOFF-orch-hub-config-profiles.md",
-      "canonical_sha256": "3552050afe875d115269ce97ad5ce3e61c64920ea88feaa16a2140e695ec688f",
-      "canonical_size_bytes": 8540,
+      "canonical_sha256": "758c91df4485585276b5e561b01c802c18c8b89be767604b8db301efb78f10c1",
+      "canonical_size_bytes": 8693,
       "target_relative_path": ".mandrel/orchestrator/HANDOFF-orch-hub-config-profiles.md"
     },
     {
       "canonical_relative_path": "canonical/orchestrator/HANDOFF-orch-hub-split-role-profiles.md",
-      "canonical_sha256": "e5df2611d0600cc79e2d09ec7923dc10190777cbb25d7082a0bd18dd638aa165",
-      "canonical_size_bytes": 10248,
+      "canonical_sha256": "d771a7a230b15b8fcb62efba2abefc1c7617c653be51a49639b1ee78dffa85a2",
+      "canonical_size_bytes": 10255,
       "target_relative_path": ".mandrel/orchestrator/HANDOFF-orch-hub-split-role-profiles.md"
     },
     {
@@ -237,20 +237,20 @@
     },
     {
       "canonical_relative_path": "canonical/orchestrator/README.md",
-      "canonical_sha256": "550e5f2d3ab35c805047c6c04ed42c292d4ad3d0ac44184786c6cc23adab069b",
-      "canonical_size_bytes": 45949,
+      "canonical_sha256": "1da72d311ac88df42a2c92a0a1f9039bd3ef52b6bfe6829ae370ff5c4498de1c",
+      "canonical_size_bytes": 45904,
       "target_relative_path": ".mandrel/orchestrator/README.md"
     },
     {
       "canonical_relative_path": "canonical/orchestrator/orchestrator.py",
-      "canonical_sha256": "bf12ab35cd0c8085eae525602a39a9adab0289deef0cef90396f04aff6c1908f",
-      "canonical_size_bytes": 177278,
+      "canonical_sha256": "5b5abceb6c234e7331580022388fe332a5007e02dbc26438221ad210d29fefb8",
+      "canonical_size_bytes": 177298,
       "target_relative_path": ".mandrel/orchestrator/orchestrator.py"
     },
     {
       "canonical_relative_path": "canonical/orchestrator/orchestrator.toml",
-      "canonical_sha256": "af562954dd6d334eafcbf2034dc3cc543d87ff180e5088ca44478ecdbd939445",
-      "canonical_size_bytes": 2336,
+      "canonical_sha256": "04105372d02ff60ee1a06d8f60b21329fa8e4afa3cc44e625acf0c146a8b3a23",
+      "canonical_size_bytes": 2362,
       "target_relative_path": ".mandrel/orchestrator/orchestrator.toml"
     },
     {
@@ -711,8 +711,8 @@
     },
     {
       "canonical_relative_path": "canonical/orchestrator/test_loop_mock.py",
-      "canonical_sha256": "9782179850003b7fbe2b1d5354c14820cbef9deb51e512723c39f15e82f33885",
-      "canonical_size_bytes": 156285,
+      "canonical_sha256": "19fc0936e6b29c21dd1eb098ca7773aa3b79c93e4d537e8fc4aae932eb2a29de",
+      "canonical_size_bytes": 156358,
       "target_relative_path": ".mandrel/orchestrator/test_loop_mock.py"
     },
     {
@@ -723,6 +723,6 @@
     }
   ],
   "schema_version": 1,
-  "source_git_commit": "65454868f3d9f2954e1cf09b1b5044291c179599",
+  "source_git_commit": "9d846bc47dbd113200ece1bac0b43dc0642189e1",
   "source_repo": "mandrel"
 }
