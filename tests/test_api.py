@@ -14,6 +14,7 @@ import itertools
 import json
 import os
 import shutil
+import threading
 from dataclasses import replace
 from pathlib import Path
 
@@ -126,6 +127,156 @@ def test_repos_ready_matches_cli_shape(monkeypatch):
             }
         ]
     }
+
+
+def test_repos_reads_repos_concurrently_and_preserves_order(monkeypatch):
+    repos = [make_repo("a"), make_repo("b"), make_repo("c")]
+    report = ReadinessReport((ReadinessCheck("repo_path_exists", True, "ok"),))
+    all_reading = threading.Barrier(len(repos))
+
+    def read_readiness(repo, config):
+        # Serial evaluation cannot reach this barrier. No wall-clock latency
+        # threshold is needed to prove independent repo reads overlap.
+        all_reading.wait(timeout=3)
+        return report
+
+    monkeypatch.setattr(api, "discover_repos", lambda config: repos)
+    monkeypatch.setattr(api, "check_readiness", read_readiness)
+    monkeypatch.setattr(api, "latest_commit", lambda repo: None)
+
+    response = build_client().get("/api/repos")
+
+    assert response.status_code == 200
+    assert [repo["name"] for repo in response.json()["repos"]] == ["a", "b", "c"]
+
+
+def test_repo_display_routes_share_one_discovery_snapshot(monkeypatch):
+    repo = make_repo("a")
+    report = ReadinessReport((ReadinessCheck("repo_path_exists", True, "ok"),))
+    discoveries = []
+    listed = []
+
+    def discover(config):
+        discoveries.append(config)
+        return [repo]
+
+    def list_discovered_tasks(repos):
+        listed.append(tuple(repos))
+        return [RepoTaskInventory(repo=repo, index_present=True, tasks=())]
+
+    monkeypatch.setattr(api, "discover_repos", discover)
+    monkeypatch.setattr(api, "check_readiness", lambda repo, config: report)
+    monkeypatch.setattr(api, "latest_commit", lambda repo: None)
+    monkeypatch.setattr(api, "list_tasks", list_discovered_tasks)
+    client = build_client()
+
+    assert client.get("/api/repos").status_code == 200
+    assert client.get("/api/tasks").status_code == 200
+
+    assert discoveries == [FAKE_CONFIG]
+    assert listed == [(repo,)]
+
+
+def test_repo_read_cache_serves_stale_snapshot_while_refreshing():
+    now = [0.0]
+    old_repo = make_repo("old")
+    new_repo = make_repo("new")
+    old_payload = {"repos": [{"name": "old"}]}
+    new_payload = {"repos": [{"name": "new"}]}
+    snapshots = [((old_repo,), old_payload), ((new_repo,), new_payload)]
+    loads = []
+
+    def load():
+        loads.append(len(loads))
+        return snapshots[len(loads) - 1]
+
+    cache = api._RepoReadCache(
+        load,
+        refresh_after=30.0,
+        clock=lambda: now[0],
+        # Run inline to make the background transition deterministic. The stale
+        # caller must still receive the snapshot it found before dispatch.
+        dispatch=lambda refresh: refresh(),
+    )
+
+    assert cache.payload() is old_payload
+    now[0] = 31.0
+    assert cache.payload() is old_payload
+    assert cache.payload() is new_payload
+    assert cache.repos() == (new_repo,)
+    assert len(loads) == 2
+
+
+@pytest.mark.parametrize("endpoint", ["/api/runs", "/api/intakes"])
+def test_actions_use_fresh_discovery_not_repo_display_cache(monkeypatch, endpoint):
+    repo = make_repo("a")
+    report = ReadinessReport((ReadinessCheck("repo_path_exists", True, "ok"),))
+    current_repos = [[repo]]
+    discoveries = []
+
+    def discover(config):
+        discoveries.append(config)
+        return current_repos[0]
+
+    monkeypatch.setattr(api, "discover_repos", discover)
+    monkeypatch.setattr(api, "check_readiness", lambda repo, config: report)
+    monkeypatch.setattr(api, "latest_commit", lambda repo: None)
+    client = build_client()
+
+    assert client.get("/api/repos").status_code == 200
+    current_repos[0] = []
+    body = {"repo_id": repo.name}
+    if endpoint == "/api/runs":
+        body["task_id"] = "2026-07-05-do-not-start"
+    else:
+        body["request"] = "Do not draft for a removed repo"
+    response = client.post(endpoint, json=body)
+
+    assert response.status_code == 404
+    assert discoveries == [FAKE_CONFIG, FAKE_CONFIG]
+
+
+def test_repo_read_cache_coalesces_refreshes_and_keeps_data_after_failure():
+    now = [0.0]
+    pending = []
+    old = ((make_repo("old"),), {"repos": [{"name": "old"}]})
+    new = ((make_repo("new"),), {"repos": [{"name": "new"}]})
+    loads = []
+
+    def load():
+        loads.append(True)
+        if len(loads) == 2:
+            raise RegistryError("registry temporarily unavailable")
+        return old if len(loads) == 1 else new
+
+    cache = api._RepoReadCache(load, clock=lambda: now[0], dispatch=pending.append)
+    assert cache.payload() == old[1]
+    now[0] = 31.0
+    for _ in range(4):
+        assert cache.payload() == old[1]
+        assert cache.repos() == old[0]
+    assert len(pending) == 1
+    pending.pop()()
+    assert len(loads) == 2
+    assert cache.payload() == old[1]
+    assert len(pending) == 1  # a failed refresh releases the single-flight gate
+    pending.pop()()
+    assert cache.payload() == new[1]
+    assert cache.repos() == new[0]
+
+
+def test_app_warms_repo_display_before_serving(tmp_path, monkeypatch):
+    repo = make_repo("a")
+    discoveries = []
+    monkeypatch.setattr(api, "discover_repos", lambda config: discoveries.append(config) or [repo])
+    monkeypatch.setattr(api, "check_readiness", lambda repo, config: ReadinessReport(()))
+    monkeypatch.setattr(api, "latest_commit", lambda repo: None)
+    config = Config(mandrel_path=tmp_path / "mandrel", token=TOKEN, data_dir=tmp_path / "hub")
+    with TestClient(api.create_app(config)) as client:
+        assert discoveries == [config]
+        response = client.get("/api/repos", headers={"Authorization": f"Bearer {TOKEN}"})
+        assert response.status_code == 200
+        assert discoveries == [config]
 
 
 def test_repos_includes_latest_commit(monkeypatch):

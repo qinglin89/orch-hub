@@ -32,6 +32,10 @@ from __future__ import annotations
 
 import logging
 import secrets
+import threading
+import time
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from typing import Literal
 
@@ -204,6 +208,162 @@ statement and the four reasons must stay distinguishable without parsing prose:
   "wrong key" to know whether re-fetching another way could help.
 - ``500`` — the file is there and would not read: a hub-side fault, not a
   statement about the report."""
+
+
+REPO_READ_MAX_WORKERS = 8
+"""Maximum concurrent repo-card reads for ``GET /api/repos``.
+
+Each repo read runs independent, read-only subprocesses (readiness plus latest
+commit). Running them serially made the endpoint cost the sum of every managed
+repo's ``git``/Mandrel latency; a small bound makes it cost roughly the slowest
+repo instead without changing the payload. :class:`_RepoReadCache` keeps that
+display payload warm; operational launch/intake gates still read readiness live.
+"""
+
+REPO_READ_REFRESH_SECONDS = 30.0
+"""Freshness window for the dashboard's repo/readiness snapshot.
+
+Repo discovery starts the Mandrel Python CLI, and readiness starts another
+Mandrel process per managed repo. Those are authoritative reads but expensive
+display work; keeping one process-local snapshot makes ordinary navigation a
+memory read. Once this window elapses, the first reader gets the existing
+snapshot immediately while one daemon refreshes it. Launch and intake gates do
+not use this cache and continue to discover/check synchronously.
+"""
+
+
+RepoReadLoader = Callable[[], tuple[tuple[ManagedRepo, ...], dict]]
+RepoReadDispatch = Callable[[Callable[[], None]], None]
+
+
+def _dispatch_repo_refresh(refresh: Callable[[], None]) -> None:
+    """Run one display-snapshot refresh without delaying the requesting page."""
+
+    threading.Thread(
+        target=refresh,
+        name="orch-hub-repo-reads",
+        daemon=True,
+    ).start()
+
+
+class _RepoReadCache:
+    """Single-flight, stale-while-refresh cache for dashboard repo reads.
+
+    A cold read blocks exactly once so callers never receive a fabricated empty
+    registry. After that, an expired snapshot is still real data and is returned
+    immediately while one background refresh replaces it. A failed background
+    refresh keeps the last successful snapshot and is retried by a later reader.
+    The payload and repo tuple are published together, so ``/api/repos`` and the
+    task/read-detail routes always resolve names from the same discovery sweep.
+    """
+
+    def __init__(
+        self,
+        loader: RepoReadLoader,
+        *,
+        refresh_after: float = REPO_READ_REFRESH_SECONDS,
+        clock: Callable[[], float] = time.monotonic,
+        dispatch: RepoReadDispatch = _dispatch_repo_refresh,
+    ):
+        self._loader = loader
+        self._refresh_after = refresh_after
+        self._clock = clock
+        self._dispatch = dispatch
+        self._condition = threading.Condition()
+        self._snapshot: tuple[float, tuple[ManagedRepo, ...], dict] | None = None
+        self._refreshing = False
+
+    def warm(self) -> None:
+        """Populate the first snapshot, coalescing concurrent cold readers."""
+
+        while True:
+            with self._condition:
+                if self._snapshot is not None:
+                    return
+                if not self._refreshing:
+                    self._refreshing = True
+                    break
+                self._condition.wait()
+        try:
+            repos, payload = self._loader()
+        except Exception:
+            self._finish_failed_refresh()
+            raise
+        self._publish(repos, payload)
+
+    def repos(self) -> tuple[ManagedRepo, ...]:
+        """Return the discovered repos from the current display snapshot."""
+
+        return self._get()[1]
+
+    def payload(self) -> dict:
+        """Return the serialized ``GET /api/repos`` display snapshot."""
+
+        return self._get()[2]
+
+    def _get(self) -> tuple[float, tuple[ManagedRepo, ...], dict]:
+        self.warm()
+        schedule = False
+        with self._condition:
+            snapshot = self._snapshot
+            assert snapshot is not None
+            if (
+                self._clock() - snapshot[0] >= self._refresh_after
+                and not self._refreshing
+            ):
+                self._refreshing = True
+                schedule = True
+        if schedule:
+            try:
+                self._dispatch(self._refresh_in_background)
+            except Exception:
+                self._finish_failed_refresh()
+                _log.exception("could not dispatch repo display snapshot refresh")
+        return snapshot
+
+    def _refresh_in_background(self) -> None:
+        try:
+            repos, payload = self._loader()
+        except Exception:
+            self._finish_failed_refresh()
+            _log.exception(
+                "repo display snapshot refresh failed; keeping previous snapshot"
+            )
+            return
+        self._publish(repos, payload)
+
+    def _publish(self, repos: tuple[ManagedRepo, ...], payload: dict) -> None:
+        with self._condition:
+            self._snapshot = (self._clock(), repos, payload)
+            self._refreshing = False
+            self._condition.notify_all()
+
+    def _finish_failed_refresh(self) -> None:
+        with self._condition:
+            self._refreshing = False
+            self._condition.notify_all()
+
+
+def _repo_entries(repos: list[ManagedRepo], config: Config) -> list[tuple]:
+    """Read repo-card fields concurrently while preserving registry order."""
+
+    def read_one(repo: ManagedRepo) -> tuple:
+        return (
+            repo,
+            check_readiness(repo, config),
+            latest_commit(repo),
+            housekeeping_pending(repo),
+        )
+
+    if len(repos) < 2:
+        return [read_one(repo) for repo in repos]
+    with ThreadPoolExecutor(
+        max_workers=min(len(repos), REPO_READ_MAX_WORKERS),
+        thread_name_prefix="orch-hub-repos",
+    ) as executor:
+        # executor.map preserves the input order, so this remains byte-for-byte
+        # the same registry-ordered payload the CLI and dashboard already use.
+        return list(executor.map(read_one, repos))
 
 
 class BearerAuthMiddleware:
@@ -569,6 +729,13 @@ def create_app(
     one.
     """
     resolved = config if config is not None else Config.from_env()
+
+    def load_repo_reads() -> tuple[tuple[ManagedRepo, ...], dict]:
+        repos = tuple(discover_repos(resolved))
+        return repos, repos_payload(_repo_entries(list(repos), resolved))
+
+    # A display snapshot only. Launch and intake still discover and check live.
+    repo_reads = _RepoReadCache(load_repo_reads)
     # Adopt an injected manager's coordinator (see the docstring); with both
     # injected the run manager's wins. Both managers are moved onto it below.
     admission = (
@@ -719,6 +886,10 @@ def create_app(
         # identity. Isolated like the notification paths — a broken catalog must
         # not stop the service from serving run control.
         _reconcile_report_catalog(catalog)
+        try:
+            repo_reads.warm()
+        except Exception:
+            _log.exception("repo display snapshot warm-up failed; serving cold")
         monitor.start()
         try:
             yield
@@ -733,6 +904,7 @@ def create_app(
     )
     app.state.run_monitor = monitor
     app.state.repo_admission = admission
+    app.state.repo_read_cache = repo_reads
 
     @app.exception_handler(RegistryError)
     async def _registry_error(request: Request, exc: RegistryError) -> JSONResponse:
@@ -924,19 +1096,11 @@ def create_app(
         each repo carries readiness, its most recent ``commit`` (or ``null``
         when git could not be read), and ``housekeeping_pending`` from the repo
         marker file. Commit and housekeeping metadata are display-only and
-        never change launch readiness.
+        never change launch readiness. Display reads share a warmed snapshot,
+        refreshed in the background after 30 seconds; run and intake starts
+        continue to perform fresh discovery and readiness checks.
         """
-        repos = discover_repos(resolved)
-        entries = [
-            (
-                repo,
-                check_readiness(repo, resolved),
-                latest_commit(repo),
-                housekeeping_pending(repo),
-            )
-            for repo in repos
-        ]
-        return repos_payload(entries)
+        return repo_reads.payload()
 
     @app.get("/api/usage")
     def get_usage() -> dict:
@@ -957,8 +1121,7 @@ def create_app(
     @app.get("/api/tasks")
     def get_tasks() -> dict:
         """List tasks across all discovered repos in the ``tasks_payload`` shape."""
-        repos = discover_repos(resolved)
-        return tasks_payload(list_tasks(repos))
+        return tasks_payload(list_tasks(repo_reads.repos()))
 
     @app.get("/api/repos/{repo_id}/tasks")
     def get_repo_tasks(repo_id: str) -> dict:
@@ -968,8 +1131,7 @@ def create_app(
         single repo entry, so ``index_present`` and the sentinel statuses are
         preserved. An unknown repo id is a 404.
         """
-        repos = discover_repos(resolved)
-        for repo in repos:
+        for repo in repo_reads.repos():
             if repo.name == repo_id:
                 return tasks_payload([list_repo_tasks(repo)])
         raise HTTPException(status_code=404, detail=f"unknown repo: {repo_id}")
@@ -987,8 +1149,7 @@ def create_app(
         inside the repo (clients never pass a path). ``present``/``content`` are
         ``false``/``null`` for a ``missing`` sentinel task whose file is absent.
         """
-        repos = discover_repos(resolved)
-        repo = next((r for r in repos if r.name == repo_id), None)
+        repo = next((r for r in repo_reads.repos() if r.name == repo_id), None)
         if repo is None:
             raise HTTPException(status_code=404, detail=f"unknown repo: {repo_id}")
         inventory = list_repo_tasks(repo)
@@ -1013,8 +1174,7 @@ def create_app(
         hiding the repo. The dashboard renders that as a graceful "commits
         unavailable" state.
         """
-        repos = discover_repos(resolved)
-        repo = next((r for r in repos if r.name == repo_id), None)
+        repo = next((r for r in repo_reads.repos() if r.name == repo_id), None)
         if repo is None:
             raise HTTPException(status_code=404, detail=f"unknown repo: {repo_id}")
         log = read_commits(repo, limit=limit)
@@ -1056,8 +1216,7 @@ def create_app(
         older deployment queries *without* the role parameters and reads
         ``split_profiles`` in the response.
         """
-        repos = discover_repos(resolved)
-        repo = next((r for r in repos if r.name == repo_id), None)
+        repo = next((r for r in repo_reads.repos() if r.name == repo_id), None)
         if repo is None:
             raise HTTPException(status_code=404, detail=f"unknown repo: {repo_id}")
         if backend is not None and backend not in BACKENDS:

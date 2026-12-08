@@ -49,6 +49,12 @@ keeps missing index/file states explicit rather than silently dropping them.
 The task-detail route is active-index scoped; historical run/task access uses
 the run-scoped route below.
 
+Dashboard reads share a repo-discovery and readiness snapshot, warmed at startup.
+After 30 seconds, reads return the last successful snapshot immediately while one
+background refresh updates it; a failed refresh keeps that snapshot. Task files,
+commit history, and orchestrator configuration are still read on each request.
+Run and intake starts always discover repos and check readiness afresh.
+
 ### Readiness payload
 
 Each repo in `GET /api/repos` carries a `readiness` object. CLI
