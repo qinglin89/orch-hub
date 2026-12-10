@@ -157,6 +157,7 @@ def test_deploy_writes_plist_and_bootstraps(tmp_path):
     assert plist["EnvironmentVariables"][DATA_DIR_ENV] == str(data_dir)
     assert plist["RunAtLoad"] is True
     assert plist["KeepAlive"] is True
+    assert plist["ProcessType"] == "Interactive"
     assert plist["StandardOutPath"] == str(log_dir / "orch-hub.log")
     assert plist["StandardErrorPath"] == str(log_dir / "orch-hub.err.log")
     assert "REPLACE-" not in plist_path.read_text(encoding="utf-8")
@@ -773,6 +774,56 @@ def test_restart_stops_then_starts_installed_plist(tmp_path):
         ("launchctl", "print", service_target()),
         ("launchctl", "bootstrap", service_domain(os.getuid()), str(plist_path)),
     ]
+
+
+def test_restart_waits_for_departing_job_and_retries_bootstrap(tmp_path):
+    plist_path = tmp_path / PLIST_NAME
+    plist_path.write_text("plist", encoding="utf-8")
+    runner = ScriptedLaunchctl(
+        bootout=[(0, "ok", "")],
+        prints=[
+            (0, "still unloading", ""),
+            (0, "still unloading", ""),
+            (113, "", "Could not find service"),
+        ],
+        bootstrap=[(5, "", "Input/output error"), (0, "ok", "")],
+    )
+
+    result = restart_service(
+        plist_path=plist_path, runner=runner, sleeper=runner.sleeper
+    )
+
+    assert result.start.started is True
+    assert result.start.already_started is False
+    assert len(runner.calls_of("print")) == 3
+    assert len(runner.calls_of("bootstrap")) == 2
+    assert runner.sleeps == [
+        UNLOAD_POLL_INTERVAL, UNLOAD_POLL_INTERVAL, BOOTSTRAP_RETRY_INTERVAL,
+    ]
+
+
+def test_restart_bootstraps_when_service_is_already_stopped(tmp_path):
+    plist_path = tmp_path / PLIST_NAME
+    plist_path.write_text("plist", encoding="utf-8")
+    runner = ScriptedLaunchctl(bootout=[(113, "", "No such process")])
+
+    result = restart_service(
+        plist_path=plist_path, runner=runner, sleeper=runner.sleeper
+    )
+
+    assert result.stop.already_stopped is True
+    assert result.start.started is True
+    assert runner.calls_of("print") == []
+    assert len(runner.calls_of("bootstrap")) == 1
+
+
+def test_restart_checks_plist_before_stopping_a_live_service(tmp_path):
+    runner = ScriptedLaunchctl(bootout=[(0, "ok", "")])
+
+    with pytest.raises(LaunchdError, match="plist is not installed"):
+        restart_service(plist_path=tmp_path / "absent.plist", runner=runner)
+
+    assert runner.calls == []
 
 
 def test_stop_raises_on_real_bootout_failure():

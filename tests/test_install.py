@@ -679,7 +679,7 @@ def test_rollback_selects_the_previous_version(tmp_path):
     assert read_current(prefix) == "0.1.0"
     assert read_previous(prefix) == "0.2.0"
     assert result.health == "ok"
-    assert runner.verbs() == ["bootout", "print", "bootstrap"]
+    assert runner.verbs() == ["bootout", "bootstrap"]
 
 
 def test_rollback_probes_the_configured_bind(tmp_path):

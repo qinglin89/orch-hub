@@ -78,6 +78,12 @@
   <key>KeepAlive</key>
   <true/>
 
+  <!-- HTTP requests directly drive the dashboard. With ProcessType omitted,
+       launchd throttles CPU and I/O even when a user is waiting for a page.
+       Adaptive only promotes jobs for XPC activity, not HTTP connections. -->
+  <key>ProcessType</key>
+  <string>Interactive</string>
+
   <!-- launchd creates these files but not their directory:
        mkdir -p ~/Library/Logs/orch-hub before bootstrapping.
        uvicorn sends access logs to stdout, lifecycle/errors to stderr. -->

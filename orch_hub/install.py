@@ -609,7 +609,7 @@ def rollback(
     host, port = installed_bind(plist_path=plist_path)
     select_version(root, target)
     try:
-        restart_service(plist_path=plist_path, runner=runner)
+        restart_service(plist_path=plist_path, runner=runner, sleeper=sleeper)
     except LaunchdError as exc:
         # The selection already happened, and it is what the operator asked
         # for — undoing it would hide the change. Say what is true instead: the

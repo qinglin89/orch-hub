@@ -723,7 +723,7 @@ def deploy_service(
         # asynchronously, so bootstrapping immediately can race the teardown
         # and fail with a transient exit 5; wait for the label to drop first.
         commands.extend(_wait_for_unload(runner, sleeper))
-    commands.extend(_bootstrap_with_retry(runner, deployment, sleeper))
+    commands.extend(_bootstrap_with_retry(runner, deployment.plist_path, sleeper))
     return DeployResult(
         deployment=deployment,
         generated_token=deployment.token_source == "generated",
@@ -776,11 +776,30 @@ def start_service(
 
 
 def restart_service(
-    *, plist_path: Path | None = None, runner: Runner = run_command
+    *,
+    plist_path: Path | None = None,
+    runner: Runner = run_command,
+    sleeper: Callable[[float], None] = time.sleep,
 ) -> RestartResult:
-    """Unload and then bootstrap the installed plist without reinstalling."""
+    """Wait for the old job to unload, then bootstrap the installed plist.
+
+    ``bootout`` is asynchronous. Calling the idempotent ``start_service``
+    immediately can mistake the departing job for a running replacement and
+    leave the service stopped once teardown finishes.
+    """
+    resolved_plist = (plist_path or default_plist_path()).expanduser()
+    if not resolved_plist.is_file():
+        raise LaunchdError(f"launchd plist is not installed: {resolved_plist}")
     stopped = stop_service(runner=runner)
-    started = start_service(plist_path=plist_path, runner=runner)
+    if stopped.stopped:
+        _wait_for_unload(runner, sleeper)
+    commands = _bootstrap_with_retry(runner, resolved_plist, sleeper)
+    started = StartResult(
+        started=True,
+        already_started=False,
+        command=commands[-1],
+        plist_path=resolved_plist,
+    )
     return RestartResult(stop=stopped, start=started)
 
 
@@ -1115,7 +1134,7 @@ def _wait_for_unload(
 
 def _bootstrap_with_retry(
     runner: Runner,
-    deployment: Deployment,
+    plist_path: Path,
     sleeper: Callable[[float], None],
 ) -> list[CommandResult]:
     """Bootstrap the installed plist, retrying transient launchd failures.
@@ -1131,7 +1150,7 @@ def _bootstrap_with_retry(
         "launchctl",
         "bootstrap",
         service_domain(),
-        deployment.plist_path,
+        plist_path,
     ]
     for attempt in range(BOOTSTRAP_MAX_ATTEMPTS):
         result = _run(runner, args)

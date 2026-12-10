@@ -5,6 +5,14 @@ agent**: it starts at login, restarts if it exits, and logs to
 `~/Library/Logs/orch-hub/`. The template plist lives at
 [`deploy/launchd/com.qinglin89.orch-hub.plist`](../deploy/launchd/com.qinglin89.orch-hub.plist).
 
+The service uses `ProcessType=Interactive` because browser requests depend on
+its response time. Leaving this key unset lets macOS throttle the service's
+CPU and disk I/O; even small local reads can then take seconds under load.
+`Adaptive` responds to XPC activity, so HTTP requests cannot promote it.
+Existing installations pick up this setting with `orch-hub launchd update`
+(or `orch-hub setup` for a compiled release); a plain restart keeps the
+installed plist's settings.
+
 > [!NOTE]
 > **This guide is the source-checkout path.** If you installed a compiled
 > release, the launchd service is already configured, and the verb that
