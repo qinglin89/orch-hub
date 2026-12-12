@@ -1419,6 +1419,34 @@ def write_spawn_capture(manager, record: RunRecord, lines: list[str]) -> Path:
     return path
 
 
+def test_split_closeout_uses_only_this_runs_completion_marker(tmp_path):
+    repo = make_repo(tmp_path)
+    manager, spawner, _ = make_manager(tmp_path)
+    record = manager.start_run(repo, TASK_ID)
+    target = "2026-12-12-verification"
+    lines = [
+        "[03:15:00] --- review session end: sid=rev1 status=in_progress",
+        f"[03:16:00] split close-out done; successor {target} remains pending",
+        "[03:16:00] orchestrator done",
+    ]
+    write_spawn_capture(manager, record, lines)
+    end_run(spawner, 0)
+    status = only_status(manager)
+    assert status.state == "completed"
+    assert status.detail == f"task closed out by split; scope transferred to {target}"
+
+
+def test_unverified_split_is_still_ended(tmp_path):
+    repo = make_repo(tmp_path)
+    manager, spawner, _ = make_manager(tmp_path)
+    record = manager.start_run(repo, TASK_ID)
+    marker = "split close-out done; successor 2026-12-12-verification remains pending"
+    write_orch_log(repo, ["[03:16:00] " + marker])
+    write_spawn_capture(manager, record, [marker, "[03:16:00] split close-out done; incomplete"])
+    end_run(spawner, 0)
+    assert only_status(manager).state == "ended"
+
+
 def test_a_blocked_resume_that_archives_the_task_classifies_completed(tmp_path):
     # Launched against a blocked task: the operator answers the blocker, the
     # resumed reviewer passes the final gate, and its native hook chain archives
@@ -3503,22 +3531,3 @@ def test_load_records_surfaces_broken_dir_as_error_stub(tmp_path):
     assert run_dir == broken
     assert record.error is not None
     assert record.repo_path is None  # unattributable, so it never matches a repo
-
-
-@pytest.mark.parametrize("valid", [True, False])
-def test_split_requires_complete_run_local_marker(tmp_path, valid):
-    repo = make_repo(tmp_path)
-    manager, spawner, _ = make_manager(tmp_path)
-    record = manager.start_run(repo, TASK_ID)
-    target = "2026-12-12-verification"
-    marker = f"split close-out done; successor {target} remains pending"
-    assert record.spawn_out is not None
-    record.spawn_out.write_text(
-        ("[03:16:00] " + marker if valid else marker + "\n[03:16:00] split close-out done; incomplete")
-        + "\n", encoding="utf-8"
-    )
-    end_run(spawner, 0)
-    status = only_status(manager)
-    assert status.state == ("completed" if valid else "ended")
-    if valid:
-        assert status.detail == f"task closed out by split; scope transferred to {target}"

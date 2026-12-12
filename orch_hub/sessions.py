@@ -105,6 +105,12 @@ session summary — the run's own terminal statement that its task's close-out
 finished, read by :func:`read_run_closeout`."""
 
 
+_SPLIT_DONE = re.compile(
+    r"^split close-out done; successor (\d{4}-\d{2}-\d{2}-[a-z0-9-]+) remains pending$"
+)
+"""Only the orchestrator emits this after validating a completed split."""
+
+
 class _Open:
     """Mutable accumulator for the currently-open session bracket."""
 
@@ -284,27 +290,30 @@ def read_run_closeout(record: RunRecord) -> bool:
     give up the containment (:func:`read_run_owned`) the verdict depends on. An
     absent or unreadable capture is ``False``, never an error.
     """
-    return _scan_closeout(record.spawn_out)
+    return read_closeout_detail(record) is not None
 
 
-def _scan_closeout(path: Path | None) -> bool:
-    """Stream one file for the close-out marker; absent/unreadable -> ``False``.
+def read_closeout_detail(record: RunRecord) -> str | None:
+    """Stream one file for the close-out marker; absent/unreadable -> ``None``.
 
     Same anchor rule as :func:`parse_sessions` — a marker only counts on a
     genuine ``[HH:MM:SS] `` line, so agent text quoting the phrase cannot fake
     it — and the same single-pass, bounded-memory read.
     """
+    path = record.spawn_out
     if path is None:
-        return False
+        return None
     try:
         with path.open("r", encoding="utf-8", errors="replace") as handle:
             for raw in handle:
                 anchored = _ANCHOR.match(raw.rstrip("\r\n"))
                 if anchored is not None and _CLOSE_OUT_DONE.match(anchored.group(2)):
-                    return True
+                    return "task closed out during this run"
+                if anchored is not None and (split := _SPLIT_DONE.fullmatch(anchored.group(2))):
+                    return f"task closed out by split; scope transferred to {split[1]}"
     except OSError:
-        return False
-    return False
+        return None
+    return None
 
 
 def _parse_file(path: Path | None) -> SessionsSnapshot:
@@ -390,23 +399,3 @@ def _opt_str(value: object) -> str | None:
 
 def _opt_int(value: object) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
-
-
-_SPLIT_DONE = re.compile(
-    r"^split close-out done; successor (\d{4}-\d{2}-\d{2}-[a-z0-9-]+) remains pending$"
-)
-
-
-def read_split_detail(path: Path | None) -> str | None:
-    """Credit a verified split only in this run's own timestamped capture."""
-    if path is None:
-        return None
-    try:
-        with path.open("r", encoding="utf-8", errors="replace") as handle:
-            for raw in handle:
-                anchored = _ANCHOR.match(raw.rstrip("\r\n"))
-                if anchored and (split := _SPLIT_DONE.fullmatch(anchored.group(2))):
-                    return f"task closed out by split; scope transferred to {split[1]}"
-    except OSError:
-        return None
-    return None

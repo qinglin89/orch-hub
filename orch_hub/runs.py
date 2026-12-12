@@ -111,7 +111,7 @@ from .readiness import check_readiness
 from .resources import strip_bootloader_env
 from .sessions import (
     read_live,
-    read_run_closeout,
+    read_closeout_detail,
     read_run_owned,
     read_snapshot,
     write_snapshot,
@@ -182,11 +182,6 @@ its task, mapped to the operator-facing detail. The orchestrator logs the task's
 state as *that session* left it (:mod:`orch_hub.sessions`), so unlike the task
 file itself these two are per-run and frozen. Every other value is an interim
 status: real evidence, but not of completion."""
-
-_CLOSED_OUT_DETAIL = "task closed out during this run"
-"""Detail for the completion a bracket cannot carry: the run logged its task's
-close-out as done without a session end line saying so
-(:func:`orch_hub.sessions.read_run_closeout`)."""
 
 _RUN_ID_TS = "%Y%m%dT%H%M%SZ"
 _SLUG = re.compile(r"[^A-Za-z0-9._-]+")
@@ -1551,9 +1546,7 @@ class RunManager:
         dir holds no completion or stop evidence degrades to ``ended``/``error``
         — honestly unknown — rather than borrowing another run's outcome.
         """
-        from .sessions import read_split_detail
-
-        done_detail = read_split_detail(record.spawn_out) or self._done_detail(run_dir, record)
+        done_detail = self._done_detail(run_dir, record)
         if done_detail is not None:
             return STATE_COMPLETED, done_detail
         flagged = stop_requested(record.control_dir)
@@ -1613,7 +1606,7 @@ class RunManager:
             detail = _DONE_END_STATUSES.get(sessions[-1].end_status or "")
             if detail is not None:
                 return detail
-        return _CLOSED_OUT_DETAIL if read_run_closeout(record) else None
+        return read_closeout_detail(record)
 
 
 def _write_record(run_dir: Path, record: RunRecord) -> None:
