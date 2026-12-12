@@ -104,7 +104,7 @@ from .protocol_provenance import (
 )
 from .readiness import check_readiness
 from .resources import strip_bootloader_env
-from .sessions import read_live, read_snapshot, write_snapshot
+from .sessions import read_live, read_snapshot, read_split_detail, write_snapshot
 from .task_snapshots import capture_entries, settle_snapshots
 from .task_store import (
     STATUS_MISSING,
@@ -1325,7 +1325,7 @@ class RunManager:
         bare exit code. ``exit_code=None`` (ended while the hub was down)
         classifies from the file evidence alone.
         """
-        done_detail = self._task_done_detail(record)
+        done_detail = read_split_detail(record.spawn_out) or self._task_done_detail(record)
         if done_detail is not None:
             return STATE_COMPLETED, done_detail
         flagged = stop_requested(record.control_dir)

@@ -296,3 +296,23 @@ def _opt_str(value: object) -> str | None:
 
 def _opt_int(value: object) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+_SPLIT_DONE = re.compile(
+    r"^split close-out done; successor (\d{4}-\d{2}-\d{2}-[a-z0-9-]+) remains pending$"
+)
+
+
+def read_split_detail(path: Path | None) -> str | None:
+    """Credit a verified split only in this run's own timestamped capture."""
+    if path is None:
+        return None
+    try:
+        with path.open("r", encoding="utf-8", errors="replace") as handle:
+            for raw in handle:
+                anchored = _ANCHOR.match(raw.rstrip("\r\n"))
+                if anchored and (split := _SPLIT_DONE.fullmatch(anchored.group(2))):
+                    return f"task closed out by split; scope transferred to {split[1]}"
+    except OSError:
+        return None
+    return None
