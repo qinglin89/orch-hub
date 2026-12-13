@@ -1014,7 +1014,7 @@ class RunManager:
         # And the last point the deployed protocol can still be compared against
         # what this run captured at launch — a redeployment or an edit from here
         # on is after the run, not during it.
-        self._settle_protocol(run_dir, updated)
+        self._settle_protocol(run_dir, updated, end_observed=proc is not None)
         # Snapshot the run's authoritative effective-config line the same way, so
         # run history retains what actually launched even after the repo-side log
         # is cleaned; also isolated (a parse/IO failure never touches run state).
@@ -1164,7 +1164,9 @@ class RunManager:
                 snapshot.detail,
             )
 
-    def _settle_protocol(self, run_dir: Path, record: RunRecord) -> None:
+    def _settle_protocol(
+        self, run_dir: Path, record: RunRecord, *, end_observed: bool
+    ) -> None:
         """Record the end-of-run deployment check for this run.
 
         Two comparisons behind one call (:func:`settle_protocol`): the deployment
@@ -1183,11 +1185,9 @@ class RunManager:
         retries it. A record with no repo attribution (a stub) has nothing to
         compare against.
 
-        A missing ``exit_code`` is exactly this class's "ended while the hub was
-        not the parent" (see :meth:`_refresh`), which is the one case where this
-        moment is not the run's end but merely the first scan after it — an
-        unbounded lag, in which a differing deployment says nothing about the run.
-        The module records that rather than a verdict it cannot support.
+        A waiter's receipt proves how a process exited. A manager reattaching
+        later cannot tell what deployment was present then. Only a manager
+        observing the exit of its own child may compare the deployment.
         """
         if record.repo_path is None:
             return
@@ -1196,7 +1196,7 @@ class RunManager:
                 run_dir,
                 record.repo_path,
                 now=self._clock(),
-                end_observed=record.exit_code is not None,
+                end_observed=end_observed,
             )
             if settled is not None and settled.stability == STABILITY_DRIFTED:
                 # The one verdict worth an operator's attention as it happens: a

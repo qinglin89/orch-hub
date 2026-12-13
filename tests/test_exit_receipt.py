@@ -30,8 +30,12 @@ def test_new_manager_retrieves_exit_of_the_same_run(tmp_path, monkeypatch, code)
     # A receipt alone must never release the lane while the PID is live.
     alive, _, _ = make_manager(tmp_path, pid_probe=lambda pid: True)
     assert only_status(alive).record.ended_ts is None
+    observations = []
+    monkeypatch.setattr(runs, "settle_protocol",
+                        lambda *args, **kw: observations.append(kw["end_observed"]))
     second, _, _ = make_manager(tmp_path)
     assert only_status(second).record.exit_code == code
+    assert observations == [False]
     assert read_record(second, record.run_id)["exit_code"] == code
     assert json.loads((directory / "events.jsonl").read_text().splitlines()[-1])["exit_code"] == code
     receipt = directory / "exit.json"
