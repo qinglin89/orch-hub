@@ -6477,6 +6477,12 @@
       </div></form>`;
   }
 
+  function autoWeekly(rows) {
+    return (rows || []).map((u) =>
+      escapeHtml(u.name) + " " + u.used + "% used / " + u.cap + "% cap"
+    ).join(" · ") || "Unknown";
+  }
+
   function autoSummary(r) {
     const s = r.summary, cycle = r.auto_run_id ? r : null;
     const title = {
@@ -6509,9 +6515,12 @@
       </div>
       <div class="muted">Sessions for runs started here · ${s.dev} dev / ${s.review} review ·
         ${autoCount(s.changes, "change request")} across their task files · ${autoCount(s.unverified, "unverified question record")}</div>
+      ${r.usage_at_start?.length ? `<div>Weekly usage at start · ${autoWeekly(r.usage_at_start)}</div>` : ""}
+      ${r.window === "current" ? `<div>Latest weekly reading · ${autoWeekly(r.usage)}</div>` : ""}
       ${r.stop ? `<div class="ar-stop">Last stop · ${escapeHtml(r.stop.reason)} · ${autoTime(r.stop.at)}
         · ${autoCount(r.tasks.filter((t) => t.open_at_stop).length, "open run")}
-        · ${autoCount(openAtStop.size, "outstanding question")}</div>` : ""}
+        · ${autoCount(openAtStop.size, "outstanding question")}
+        <div>${r.stop.reason === "usage-cap" ? "Weekly usage at stop" : "Last weekly reading before stop"} · ${autoWeekly(r.usage_at_stop)}</div></div>` : ""}
       ${r.review_error ? `<p role="alert" class="error-text">Review progress is unavailable. No progress will be saved.</p>` : ""}
       ${reviewed && r.receipt ? `<div class="ar-review">
         <button id="ar-mark" type="button">Mark as reviewed</button>
@@ -6541,7 +6550,7 @@
         items.push(autoJump("tasks", `ar-t-${i}`, `${t.changes} change requests to date · ${autoTask(t.id)}`));
       if (t.started_here) seen.add(t.id);
     });
-    for (const u of r.usage) {
+    for (const u of (r.window === "current" ? r.usage : [])) {
       if (u.used >= u.cap) items.push(autoJump("usage", "",
         `${r.auto_run_id ? "Cycle" : "Latest"} ${escapeHtml(u.name)} reading · ${u.used}% reached the ${u.cap}% cap`));
     }
@@ -6637,8 +6646,11 @@
       </div>`).join("") || `<p class="muted">No usage reading available.</p>`}
       <dl>${Object.entries(data.policy).map(([k, v]) =>
         `<dt>${k === "since" ? "Driver since" : escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd>`).join("")}</dl></section>`;
-    return (r.auto_run_id ? readings("Selected cycle · last recorded", r) : "") +
-      readings("Snapshot · current or last configuration", r.snapshot) +
+    return (r.usage_at_start?.length ? readings("Weekly usage at start", { usage: r.usage_at_start, policy: {} }) : "") +
+      (r.stop ? readings(r.stop.reason === "usage-cap" ? "Weekly usage at stop" : "Last weekly reading before stop",
+        { usage: r.usage_at_stop || [], policy: r.auto_run_id ? r.policy : {} }) : "") +
+      (r.window === "current" ? readings("Active cycle · latest weekly reading", r) : "") +
+      readings("Project cache · separate observation, not live account usage", r.snapshot) +
       autoBlock("Current holds", r.held.join("\n")) +
       r.dependencies.map((d, i) => `<details class="ar-row" id="ar-d-${i}">
         <summary>Current blocker · ${escapeHtml(d.name)} · ${escapeHtml(d.target)}</summary>

@@ -147,6 +147,38 @@ def _usage(row: dict) -> dict | None:
     return dict(name=name, used=int(used), cap=int(cap), at=instant(row.get("at")))
 
 
+def _boundary(data: dict, kind: str, at: datetime | None, policy: dict) -> list[dict]:
+    """Only frozen evidence from this cycle may describe start or stop."""
+    if not at or (kind == "off" and data.get("end_reason") == "interrupted"):
+        return []
+    event = next((e for e in _rows(data.get("events"))
+                  if e.get("kind") == kind and instant(e.get("at")) == at), {})
+    client = event.get("client") or policy.get("client")
+    rows = event.get("usage", data.get("usage") if kind == "off" else [])
+    return [r for row in _rows(rows) if (r := _usage(row)) and r["at"] and r["at"] <= at
+            and 0 <= r["used"] <= 100 and 1 <= r["cap"] <= 100
+            and (not client or (client == "codex") == (r["name"] == "codex"))]
+
+
+def _readings(selected: dict, cycles: list[dict], timeline: list[dict]) -> dict:
+    if not selected:
+        for e in reversed(timeline):
+            if e["event"] == "off" and e.get("auto_run_id"):
+                selected = next((r for r in cycles if r["auto_run_id"] == e["auto_run_id"]), {})
+                break
+            if (e["event"] == "usage-cap" and e["actor"] == "auto"
+                    and e["lane"] == e["task"] == "-"):
+                m = re.fullmatch(r"weekly (Codex|Fable|all-models) usage ([0-9]{1,3})% is at or above the cap "
+                                 r"([0-9]{1,3})%; auto mode switched off \(driver [\w.-]+\)\.", e["body"])
+                if m and 1 <= int(m[3]) <= int(m[2]) <= 100:
+                    name = {"Codex": "codex", "Fable": "fable", "all-models": "all"}[m[1]]
+                    row = dict(name=name, used=int(m[2]), cap=int(m[3]), at=e["at"])
+                    return dict(usage_at_start=[], usage_at_stop=[row])
+                break
+    return dict(usage_at_start=selected.get("usage_at_start", []),
+                usage_at_stop=selected.get("usage_at_stop", []))
+
+
 def _snapshot(files: _Records, root: Path, names: set[str], cfg: dict,
               lanes: dict[str, int], pending: list[list[str]]) -> dict:
     on = "AUTO" in names
@@ -249,6 +281,8 @@ def _cycles(files: _Records, root: Path, lanes: dict[str, int]) -> list[dict]:
         cycles.append(dict(auto_run_id=key, started_at=start, ended_at=end, phase=phase,
                            end_reason=_text(reason), partial=data.get("partial") is True,
                            policy=policy, usage=[r for u in _rows(data.get("usage")) if (r := _usage(u))],
+                           usage_at_start=_boundary(data, "on", start, policy),
+                           usage_at_stop=_boundary(data, "off", end, policy),
                            pending=pending, run_ids=linked, events=events,
                            journal_start=data.get("journal_start"), journal_end=data.get("journal_end")))
     return sorted(cycles, key=lambda c: c["started_at"], reverse=True)
@@ -488,7 +522,7 @@ def collect(repo: ManagedRepo, repos: list[ManagedRepo], runs: Path, period: Rep
     selected = window.cycle or {}
     current = dict(policy=snapshot.pop("policy"), usage=snapshot.pop("usage"))
     return dict(project=repo.name, generated=generated, available=True, **snapshot,
-                active_phase=active_phase,
+                active_phase=active_phase, **_readings(selected, cycles, timeline),
                 auto_runs=menu, auto_run_id=selected.get("auto_run_id"),
                 phase=selected.get("phase"), end_reason=selected.get("end_reason"),
                 partial=selected.get("partial", False), snapshot=current,

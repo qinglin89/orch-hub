@@ -5357,7 +5357,9 @@ async function scenarioAutoReport() {
     events: [{ event: "pause", actor: "claude", lane: "-", task: "-", at: when, body: "Checkpoint" }],
     summary: { runs: 1, tasks: 1, ended: 0, completed: 0, split: 0, failed: 0, questions: 1,
       planning: 0, owner: 0, outstanding: 1, open_runs: 1, dev: 2, review: 1, changes: 0, unverified: 0 },
-    held: [], usage: [], policy: {}, snapshot: { policy: {}, usage: [] },
+    held: [], usage: [], policy: {}, stop: { at: when, reason: "usage-cap" },
+    usage_at_stop: [{ name: "codex", used: 15, cap: 15, at: when }],
+    snapshot: { policy: {}, usage: [{ name: "codex", used: 20, cap: 15, at: when }] },
     dependencies: [], warnings: [], pending_at_stop: [],
   };
   route("GET", "/api/auto/projects", choices);
@@ -5369,6 +5371,10 @@ async function scenarioAutoReport() {
   route("GET", "/api/repos/empty/auto-report", { available: false, warnings: [] });
   const id = (name) => doc.getElementById("ar-" + name);
   await navigate("#/auto");
+  check("auto: stop excludes later account reading",
+    doc.querySelector(".ar-stop").textContent.includes("15% used / 15% cap") &&
+    !doc.querySelector(".ar-stop").textContent.includes("20%") &&
+    id("usage").textContent.includes("20% used"), "usage time boundaries mixed");
   eq("auto: route heading", doc.title, "Auto run report · orch-hub");
   activeIs("auto: heading receives focus", pageHeading());
   checkOutline("Auto");

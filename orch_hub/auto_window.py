@@ -100,7 +100,8 @@ def project_window(window: ReportRange, generated: datetime, tasks: list[dict],
         # In legacy history we can still show a documented stop without
         # pretending to know when that Auto run began.
         for event in timeline:
-            if event["event"] == "usage-cap" and event["actor"] == "auto":
+            if (event["event"] == "usage-cap" and event["actor"] == "auto"
+                    and event["lane"] == event["task"] == "-"):
                 stop = dict(at=event["at"], reason="usage-cap")
             elif event["event"] == "off" and event.get("auto_run_id"):
                 stop = dict(at=event["at"], reason=event["reason"])

@@ -132,6 +132,7 @@ def test_legacy_cross_midnight_and_full_evidence(hub):
     assert data["stop"]["reason"] == "usage-cap"
     assert data["policy"] == {"client": "claude", "all-cap": "80"}
     assert data["usage"][0]["used"] == 72
+    assert data["usage_at_stop"] == []
     assert data["summary"] == dict(runs=1, tasks=1, ended=1, completed=0, split=1, failed=0,
                                    dev=1, review=1, changes=1, questions=1, planning=1,
                                    owner=0, pending=0, open_runs=0, outstanding=0, unverified=0)
@@ -389,3 +390,29 @@ def test_no_data_and_foreign_run_do_not_expose_evidence(hub):
     (root / ".coord").rename(root / "legacy")
     assert not read(client, window="since-review")["available"]
     assert "receipt" not in read(client, window="since-review")
+
+
+def test_usage_boundaries_and_later_account_query(hub):
+    client, root, _, _ = hub
+    c = root / ".coord"
+    put(c / "auto-last", "client: codex\ncodex-cap: 15\n")
+    put(c / "auto-usage", f"codex\t20\t{END}\n")
+    put(c / "auto-log.md", f"### {OFF} | lane - | - | usage-cap | auto\n"
+        "weekly Codex usage 15% is at or above the cap 15%; auto mode switched off (driver test).\n")
+    data = read(client)
+    assert data["usage_at_stop"][0]["used"] == data["usage_at_stop"][0]["cap"] == 15
+    assert data["snapshot"]["usage"][0]["used"] == 20
+    assert not data["usage_at_start"]
+    first = dict(name="all", used="7", cap="50", at=START)
+    last = dict(name="codex", used="16", cap="15", at=OFF)
+    events = [event(START, "on", "claude", usage=[first]),
+              event(OFF, "off", reason="usage-cap", usage=[first, last])]
+    record = cycle(events=events)
+    put(c / "auto-runs" / (FIRST + ".json"), record)
+    data = read(client)
+    assert [r["used"] for r in data["usage_at_start"]] == [7]
+    assert [r["used"] for r in data["usage_at_stop"]] == [16]
+    assert data["snapshot"]["usage"][0]["used"] == 20
+    events[-1]["usage"] = [dict(last, at=END)]
+    put(c / "auto-runs" / (FIRST + ".json"), record)
+    assert read(client)["usage_at_stop"] == []
