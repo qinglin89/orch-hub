@@ -564,6 +564,7 @@
     else if (path.startsWith("/evaluations")) tab = "/tasks";
     else if (path.startsWith("/reports")) tab = "/tasks";
     else if (path.startsWith("/runs")) tab = "/runs";
+    else if (path.startsWith("/auto")) tab = "/auto";
     document.querySelectorAll(".tabbar a").forEach((a) => {
       const active = a.dataset.tab === tab;
       a.classList.toggle("active", active);
@@ -592,6 +593,7 @@
     // "list" kind, whose top-level card grid would break a strictly ordered feed
     // into columns.
     if (seg[0] === "reports") return "wide";
+    if (seg[0] === "auto") return "wide";
     if (seg[0] === "overview") return "overview";
     return "list"; // default repo list
   }
@@ -1441,6 +1443,7 @@
         ${readyBadge}
       </div>
       <div class="path muted">${escapeHtml(repoPath || "")}</div>
+      <a class="text-link" href="${autoHash(repoName)}">Auto run report →</a>
       ${housekeepingPending ? housekeepingWarning(false) : ""}
       ${reasons}
       ${intakeSection(repoName, inflightIntake, readiness, liveRun)}
@@ -3335,7 +3338,11 @@
   // dashboard path to the feed is this link, so the empty states are where it
   // matters most.
   function historyHead(data) {
-    return pageTitle("Run history") + reportsEntryLink(data.evaluation_enabled);
+    return (
+      pageTitle("Run history") +
+      `<a class="text-link" href="#/auto">Auto run report →</a>` +
+      reportsEntryLink(data.evaluation_enabled)
+    );
   }
 
   // The newest evaluation opened by the group's link, expressed as one compact
@@ -6422,6 +6429,344 @@
     startOverviewRefresh(refresh);
   }
 
+
+  // ---- Auto run report ----
+  // Navigation carries only registered names and window selectors. The receipt
+  // for acknowledging a snapshot lives in the current view's closure.
+  const autoHash = (repo, period = "latest") =>
+    "#/auto/" + encodeURIComponent(repo) + "/" + encodeURIComponent(period);
+
+  const autoTime = (iso) => {
+    const date = new Date(iso);
+    if (!iso || !Number.isFinite(date.getTime())) return "Unknown";
+    return new Date(date.getTime() - date.getTimezoneOffset() * 60000)
+      .toISOString().slice(0, 19).replace("T", " ");
+  };
+  const autoZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "Browser local time";
+  const autoCount = (count, noun) => count + " " + noun + (count === 1 ? "" : "s");
+  const autoTask = (id) => escapeHtml(id.replace(/^\d{4}-\d\d-\d\d-/, ""));
+  const autoBlock = (title, text) => text
+    ? `<h3>${escapeHtml(title)}</h3>${taskContentBlock(text, title)}` : "";
+  const autoJump = (pane, id, label) =>
+    `<button type="button" class="ar-jump" data-pane="${pane}" data-row="${id}">${label} →</button>`;
+  const autoOption = (value, label, selected) =>
+    `<option value="${escapeHtml(value)}"${selected === value ? " selected" : ""}>${escapeHtml(label)}</option>`;
+
+  function autoFilters(projects, repo, period, report) {
+    const cycles = report.auto_runs || [];
+    const opts = [
+      ["latest", "Current or latest cycle"], ["since-review", "Since last review"],
+      ["history", "All available history"], ["range", "Custom dates"],
+      ...cycles.map((c) => [c.auto_run_id,
+        `${autoTime(c.started_at)} · ${c.end_reason || c.phase} · ${c.auto_run_id.slice(0, 6)}`]),
+    ];
+    const bound = (at) => at && period === "range" ? autoTime(at).replace(" ", "T") : "";
+    return `<form class="filters ar-filters" id="ar-filter">
+      <label>Project<select id="ar-project">${projects.map((p) =>
+        autoOption(p.name, p.name + (p.enabled ? " · on" : ""), repo)).join("")}</select></label>
+      <label>Report window<select id="ar-window">${opts.map(([k, v]) =>
+        autoOption(k, v, period)).join("")}</select></label>
+      ${period === "since-review" ? "" :
+        `<a class="ar-shortcut" href="${autoHash(repo, "since-review")}">Since last review →</a>`}
+      <div id="ar-dates"${period === "range" ? "" : " hidden"}>
+        <label>From · inclusive<input id="ar-since" type="datetime-local" step="1" value="${bound(report.since)}"></label>
+        <label>Until · exclusive<input id="ar-until" type="datetime-local" step="1" value="${bound(report.until)}"></label>
+        <button class="filters-clear" type="submit">Apply dates</button>
+        <span class="muted">${escapeHtml(autoZone())} · Leave either bound blank for an open range.</span>
+        <span id="ar-date-error" role="alert" class="error-text"></span>
+      </div></form>`;
+  }
+
+  function autoSummary(r) {
+    const s = r.summary, cycle = r.auto_run_id ? r : null;
+    const title = {
+      available: "Available history", history: "All available history",
+      current: "Current cycle", closed: "Closed cycle", range: "Custom dates",
+      "since-review": r.review_error ? "Available history" :
+        r.review && r.review.reviewed_through ? "Since last review" : "First review · all available history",
+    }[r.window];
+    const subtitle = r.window === "available"
+      ? "No reliable Auto cycle boundary. Showing all available records."
+      : cycle && cycle.partial
+        ? "Partial cycle. An interrupted end is an upper bound." : "";
+    const metric = (n, name, note) => `<div><span>${name}</span><strong>${n}</strong><small>${note}</small></div>`;
+    const reviewed = r.window === "since-review";
+    const openAtStop = new Set(r.pending_at_stop.map((q) => q.run_id + "/" + q.seq));
+    for (const q of r.questions) if (q.open_at_stop) openAtStop.add(q.run + "/" + q.seq);
+    return `<section class="card ar-summary">
+      <div class="ar-line"><h2>${escapeHtml(title)}</h2>
+        ${cycle ? badge(cycle.end_reason || cycle.phase, cycle.end_reason === "usage-cap" ? "warn" : "") : ""}
+        ${cycle ? `<code>${escapeHtml(cycle.auto_run_id)}</code>` : ""}
+      </div>
+      <div class="muted">${r.since ? autoTime(r.since) : r.first_record ? autoTime(r.first_record) : "Earliest available"}
+        → ${autoTime(r.until || r.generated)} · ${escapeHtml(autoZone())}${r.until ? " · end exclusive" : ""}</div>
+      ${subtitle ? `<p class="muted">${subtitle}</p>` : ""}
+      <div class="ar-metrics">
+        ${metric(s.runs, "Runs started", autoCount(s.tasks, "distinct task") + ` · ${s.open_runs} open at cutoff`)}
+        ${metric(s.ended, "Runs ended", `${s.completed} archived · ${s.split} split · ${s.failed} failed`)}
+        ${metric(s.questions, "New questions", `${s.outstanding} outstanding at cutoff`)}
+        ${metric(s.planning + s.owner, "Verified replies", `${s.planning} planner · ${s.owner} human`)}
+      </div>
+      <div class="muted">Sessions for runs started here · ${s.dev} dev / ${s.review} review ·
+        ${autoCount(s.changes, "change request")} across their task files · ${autoCount(s.unverified, "unverified question record")}</div>
+      ${r.stop ? `<div class="ar-stop">Last stop · ${escapeHtml(r.stop.reason)} · ${autoTime(r.stop.at)}
+        · ${autoCount(r.tasks.filter((t) => t.open_at_stop).length, "open run")}
+        · ${autoCount(openAtStop.size, "outstanding question")}</div>` : ""}
+      ${r.review_error ? `<p role="alert" class="error-text">Review progress is unavailable. No progress will be saved.</p>` : ""}
+      ${reviewed && r.receipt ? `<div class="ar-review">
+        <button id="ar-mark" type="button">Mark as reviewed</button>
+        <span class="muted" id="ar-progress" role="status">Save progress through ${autoTime(r.generated)} for this project on this Hub and in Coord.</span></div>` : ""}
+    </section>`;
+  }
+
+  function autoAttention(r) {
+    const items = [];
+    const seen = new Set();
+    r.questions.forEach((q, i) => {
+      const label = `${autoTask(q.task)} · Q${q.seq}`;
+      const note = q.open_at_stop ? "Unanswered at stop" : q.open_at_end ? "Awaiting reply at cutoff" :
+        q.issues.length || q.who === "incomplete" || q.who === "unknown" ? "Check the receipt" :
+        q.answered_here && q.wait_seconds >= 1800 ? `Waited ${fmtDuration(q.wait_seconds)}` : "";
+      if (note && (q.asked_here || q.answered_here || q.open_at_stop || q.open_at_end || !q.at))
+        items.push(autoJump("decisions", `ar-q-${i}`, `${note} · ${label}`));
+    });
+    r.pending_at_stop.forEach((p) => {
+      if (!r.questions.some((q) => q.run === p.run_id && q.seq === p.seq))
+        items.push(`Pending at last transition · ${autoTask(p.task)} Q${p.seq} · ${escapeHtml(p.kind)} · Hub record missing`);
+    });
+    r.tasks.forEach((t, i) => {
+      if (t.ended_here && ["failed", "ended"].includes(t.result))
+        items.push(autoJump("tasks", `ar-t-${i}`, `Check run outcome · ${autoTask(t.id)}`));
+      if (t.changes >= 3 && !seen.has(t.id) && t.started_here)
+        items.push(autoJump("tasks", `ar-t-${i}`, `${t.changes} change requests to date · ${autoTask(t.id)}`));
+      if (t.started_here) seen.add(t.id);
+    });
+    for (const u of r.usage) {
+      if (u.used >= u.cap) items.push(autoJump("usage", "",
+        `${r.auto_run_id ? "Cycle" : "Latest"} ${escapeHtml(u.name)} reading · ${u.used}% reached the ${u.cap}% cap`));
+    }
+    r.dependencies.forEach((d, i) => items.push(autoJump("usage", `ar-d-${i}`,
+      `Current blocker · ${escapeHtml(d.name)} · ${escapeHtml(d.target)}`)));
+    items.push(...r.warnings.map(escapeHtml));
+    const rows = (list) => `<ul>${list.map((v) => `<li>${v}</li>`).join("")}</ul>`;
+    return `<section class="ar-attention${items.length ? " ar-notice" : ""}">
+      <h2>Needs attention ${items.length ? badge(items.length, "warn") : ""}</h2>
+      ${items.length ? rows(items.slice(0, 3)) : `<span class="muted">No flags in the available records.</span>`}
+      ${items.length > 3 ? `<details><summary>${items.length - 3} more</summary>${rows(items.slice(3))}</details>` : ""}
+    </section>`;
+  }
+
+  function autoDecisions(r) {
+    const sources = { planning: "Planner", owner: "Human", pending: "Pending",
+      incomplete: "Incomplete", unknown: "Unverified source" };
+    const elapsed = (secs) => Math.floor(secs / 60) + "m " + (secs % 60) + "s";
+    return r.questions.map((q, i) => {
+      const wait = q.wait_seconds == null ? "Wait unknown" :
+        (q.answered_at ? "Wait " : "Wait at cutoff ") + elapsed(q.wait_seconds);
+      const scope = q.asked_here ? "Asked in window" : q.answered_here ? "Earlier question · new reply" : "Context";
+      const index = r.tasks.findIndex((t) => t.run === q.run);
+      return `<details class="ar-row" id="ar-q-${i}"><summary>
+        <span class="ar-line"><strong>${autoTask(q.task)} · Q${q.seq}</strong>
+          ${badge(sources[q.who], ["planning", "owner"].includes(q.who) ? "ok" : "warn")}
+          ${q.open_at_stop ? badge("Open at stop", "warn") : ""}
+          ${q.open_at_end && q.answered_at ? badge("Replied later", "warn") : ""}
+        </span>
+        <span class="muted">${escapeHtml(q.kind)} · ${scope} · ${autoTime(q.at)} · ${wait}</span>
+        <span class="ar-preview">${escapeHtml((q.answer || q.question || "Question missing").slice(0, 200))}</span>
+        </summary><div class="ar-evidence">
+        ${q.issues.map((issue) => `<p class="error-text">${escapeHtml(issue)}</p>`).join("")}
+        ${autoBlock("Original question", q.question || "No question text available.")}
+        ${autoBlock("Hub answer", q.answer || "No answer receipt.")}
+        ${autoBlock("Journal answer · unconfirmed", q.journal_answer)}
+        ${autoBlock("Planner journal basis", q.basis || "No basis recorded.")}
+        <p>Asked ${autoTime(q.at)} · Answered ${q.answered_at ? autoTime(q.answered_at) : "—"} · ${wait}</p>
+        ${q.wait_at_stop == null ? "" : `<p>Wait at stop · ${elapsed(q.wait_at_stop)}</p>`}
+        <p>Responder · ${escapeHtml(q.source || "Unrecorded")} ${escapeHtml(q.mode)}
+          ${q.answered_at && !q.answered_here ? " · Answer outside this window" : ""}</p>
+        <code>${escapeHtml(q.run)}</code>
+        ${index < 0 ? "" : autoJump("tasks", `ar-t-${index}`, "Execution evidence")}
+        </div></details>`;
+    }).reverse().join("");
+  }
+
+  function autoTasks(r) {
+    const outcomes = { completed: "Archived", split: "Split archive", waiting: "Waiting",
+      open: "No end recorded", ended: "End unverified", failed: "Failed" };
+    return r.tasks.map((t, i) => {
+      const next = r.tasks.findIndex((v) => v.id === t.split);
+      const scope = t.started_here ? "Started in window" : t.ended_here ? "Earlier start · new end" : "Context";
+      const links = r.questions.map((q, j) => q.run === t.run ?
+        autoJump("decisions", `ar-q-${j}`, `Q${q.seq} · ${escapeHtml(q.kind)}`) : "").join("");
+      return `<details class="ar-row" id="ar-t-${i}"><summary>
+        <span class="ar-line"><strong>${autoTask(t.id)}</strong>
+          ${badge(outcomes[t.result], ["completed", "split"].includes(t.result) ? "ok" : "warn")}
+          ${t.open_at_stop ? badge("Open at stop", "warn") : ""}
+        </span>
+        <span class="muted">L${t.lane} · ${scope} · ${autoTime(t.start)} → ${t.end ? autoTime(t.end) : "—"}
+          · ${t.dev} dev / ${t.review} review · ${autoCount(t.questions, "question")}</span>
+        ${t.split ? `<span class="ar-preview">Continues in ${escapeHtml(t.split)}</span>` : ""}
+        </summary><div class="ar-evidence">
+        <strong>${escapeHtml(t.title)}</strong>
+        <p>At cutoff · ${escapeHtml(t.at_end)}. Current task file · ${escapeHtml(t.status)}
+          ${escapeHtml(t.estimate)} · ${t.changes} change requests.</p>
+        ${autoBlock("Goal", t.goal)}${autoBlock("Split and continuation", t.transfer)}
+        ${next < 0 ? "" : autoJump("tasks", `ar-t-${next}`, "Open continuation")}
+        ${autoBlock("Latest task session at read time", t.latest)}
+        <code>${escapeHtml(t.run)}</code>
+        <div class="ar-line">${links}<a class="text-link" href="${logsHash(t.run)}">Run log →</a></div>
+        </div></details>`;
+    }).reverse().join("");
+  }
+
+  function autoTimeline(r) {
+    return r.events.map((e) => `<details class="ar-row"><summary>
+        <span class="ar-line"><time>${autoTime(e.at)}</time>
+          ${badge(e.event, e.event === "off" || e.event === "usage-cap" ? "warn" : "")}
+          ${escapeHtml(e.actor)} ${e.lane === "-" ? "" : "· L" + escapeHtml(e.lane)}
+          ${e.task === "-" ? "" : "· " + autoTask(e.task)}</span></summary>
+        <div class="ar-evidence">${e.auto_run_id ? `<code>${escapeHtml(e.auto_run_id)}</code>` : ""}
+          ${autoBlock(e.auto_run_id ? "Lifecycle record" : "Journal entry", e.body || "No detail recorded.")}</div>
+        </details>`).reverse().join("");
+  }
+
+  function autoUsage(r) {
+    const readings = (title, data) => `<section class="card"><h3>${title}</h3>
+      ${data.usage.map((u) => `<div class="ar-meter">
+        <b>${escapeHtml(u.name)} · ${u.used}% used / ${u.cap}% cap</b> · ${autoTime(u.at)}
+        <progress aria-label="${escapeHtml(u.name)} usage" max="100" value="${u.used}"></progress>
+      </div>`).join("") || `<p class="muted">No usage reading available.</p>`}
+      <dl>${Object.entries(data.policy).map(([k, v]) =>
+        `<dt>${k === "since" ? "Driver since" : escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd>`).join("")}</dl></section>`;
+    return (r.auto_run_id ? readings("Selected cycle · last recorded", r) : "") +
+      readings("Snapshot · current or last configuration", r.snapshot) +
+      autoBlock("Current holds", r.held.join("\n")) +
+      r.dependencies.map((d, i) => `<details class="ar-row" id="ar-d-${i}">
+        <summary>Current blocker · ${escapeHtml(d.name)} · ${escapeHtml(d.target)}</summary>
+        <div class="ar-evidence">${autoBlock("Cause", d.cause)}${autoBlock("Verification", d.verify)}
+        ${autoBlock("Owner", d.owner)}</div></details>`).join("");
+  }
+
+  function autoDetails(r) {
+    const panes = [
+      ["decisions", `Decisions · ${r.questions.length}`, autoDecisions, "No linked questions."],
+      ["tasks", `Tasks · ${r.tasks.length}`, autoTasks, "No linked runs."],
+      ["timeline", `Timeline · ${r.events.length}`, autoTimeline, "No events in this window."],
+      ["usage", "Usage & policy", autoUsage, ""],
+    ];
+    return `<div class="ar-tabs" role="group" aria-label="Report evidence">
+      ${panes.map(([pane, label]) => `<button type="button" data-pane="${pane}" aria-controls="ar-${pane}"
+        aria-pressed="${pane === "decisions"}">${label}</button>`).join("")}</div>
+      <p class="muted ar-guide">Newest first · Includes linked context. Task files and answer receipts show the current snapshot.</p>
+      ${panes.map(([pane, label, build, empty]) => `<section id="ar-${pane}" class="ar-pane"
+        ${pane === "decisions" ? "" : "hidden"}><h2 class="visually-hidden">${label}</h2>
+        ${build(r) || `<p class="muted">${empty}</p>`}</section>`).join("")}`;
+  }
+
+  function wireAutoReport(repo, report, path) {
+    const el = (id) => document.getElementById(id);
+    const superseded = routeGuard();
+    el("ar-refresh").addEventListener("click", () => router());
+    el("ar-project").addEventListener("change", (ev) => {
+      const period = el("ar-window").value;
+      location.hash = autoHash(ev.target.value, ["history", "since-review"].includes(period) ? period : "latest");
+    });
+    el("ar-window").addEventListener("change", (ev) => {
+      el("ar-dates").hidden = ev.target.value !== "range";
+      if (ev.target.value !== "range") location.hash = autoHash(repo, ev.target.value);
+    });
+    el("ar-filter").addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const start = el("ar-since").value, end = el("ar-until").value;
+      if ((!start && !end) || (start && end && new Date(start) >= new Date(end))) {
+        el("ar-date-error").textContent = "Choose a date range with the start before the end.";
+        return;
+      }
+      const segment = (v) => v ? encodeURIComponent(new Date(v).toISOString()) : "-";
+      location.hash = autoHash(repo, "range") + "/" + segment(start) + "/" + segment(end);
+    });
+    view().querySelectorAll("[data-pane]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const pane = button.dataset.pane;
+        view().querySelectorAll(".ar-tabs button").forEach((tab) =>
+          tab.setAttribute("aria-pressed", String(tab.dataset.pane === pane)));
+        view().querySelectorAll(".ar-pane").forEach((section) => {
+          section.hidden = section.id !== "ar-" + pane;
+        });
+        if (!button.classList.contains("ar-jump")) return;
+        const row = el(button.dataset.row);
+        if (row) row.open = true;
+        const target = row ? row.querySelector("summary") : el("ar-" + pane);
+        if (!row) target.setAttribute("tabindex", "-1");
+        target.focus({ preventScroll: true });
+        if (target.scrollIntoView) target.scrollIntoView({ block: "start" });
+      });
+    });
+    const mark = el("ar-mark");
+    if (mark) mark.addEventListener("click", async () => {
+      mark.disabled = true;
+      const progress = el("ar-progress");
+      progress.textContent = "Saving…";
+      try {
+        const saved = await api(path + "/review", { method: "POST", body: { receipt: report.receipt } });
+        if (superseded()) return;
+        progress.textContent = `Reviewed through ${autoTime(saved.reviewed_through)}. Refresh to see newer activity.`;
+        mark.textContent = "Reviewed";
+      } catch (err) {
+        if (superseded() || err.status === 401) return;
+        progress.textContent = "Could not save progress. Refresh and retry.";
+        mark.disabled = false;
+      }
+    });
+  }
+
+  async function renderAutoReport(repo, period = "latest", since, until) {
+    const superseded = routeGuard();
+    const title = "Auto run report";
+    view().innerHTML = loadingView(title, "Reading Auto records…");
+    const { projects } = await api("/api/auto/projects");
+    if (superseded()) return;
+    if (!projects.length) {
+      view().innerHTML = pageTitle(title) + centerHtml("No registered projects.");
+      return;
+    }
+    repo = repo || projects[0].name;
+    const path = "/api/repos/" + encodeURIComponent(repo) + "/auto-report";
+    let query = "?window=" + encodeURIComponent(period);
+    if (period === "range") {
+      if (since && since !== "-") query += "&since=" + encodeURIComponent(since);
+      if (until && until !== "-") query += "&until=" + encodeURIComponent(until);
+    }
+    let report = {}, error = "";
+    try {
+      if (projects.some((p) => p.name === repo)) report = await api(path + query);
+      else error = "This project is no longer registered.";
+    } catch (err) {
+      if (err.status === 401) throw err;
+      error = "This report window is unavailable. Choose a project or a different window.";
+    }
+    if (superseded()) return;
+    const state = report.auto == null ? badge("Status unknown") :
+      report.auto ? badge("Auto on" + (report.active_phase ? " · " + report.active_phase : ""),
+        ["paused", "released"].includes(report.active_phase) ? "warn" : "ok") : badge("Auto off");
+    let content;
+    if (!report.available) {
+      content = `<p class="card" role="status">${error ||
+        escapeHtml((report.warnings || []).join(" ") || "No Auto data is available for this project.")}</p>
+        <a class="text-link" href="#/auto">Return to latest report</a>`;
+    } else {
+      const empty = !report.events.length && !report.tasks.length;
+      content = autoSummary(report) +
+        (empty ? `<p class="muted">No linked runs or events in this window.</p>` : "") +
+        autoAttention(report) + autoDetails(report);
+    }
+    view().innerHTML = `<div class="ar-report">
+      <div class="ar-head"><div class="ar-line">${pageTitle(title)}${state}
+        ${report.generated ? `<span class="muted">Snapshot · ${autoTime(report.generated)}</span>` : ""}</div>
+        <button id="ar-refresh" class="filters-clear" type="button">Refresh</button></div>
+      ${autoFilters(projects, repo, period, report)}${content}</div>`;
+    wireAutoReport(repo, report, path);
+  }
+
   // ---- router ----
   function currentPath() {
     // The Overview is the default authenticated landing view (an empty hash),
@@ -6471,6 +6816,8 @@
         reportTrail = [];
         return renderReports(null);
       };
+    if (seg[0] === "auto")
+      return () => renderAutoReport(seg[1], seg[2], seg[3], seg[4]);
     if (seg[0] === "repos" && seg.length >= 2)
       return () => renderRepoDetail(seg[1]);
     if (seg[0] === "overview") return renderOverview;

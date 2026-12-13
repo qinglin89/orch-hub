@@ -37,6 +37,7 @@ import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -45,8 +46,10 @@ from pydantic import BaseModel, Field
 from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from . import __version__
+from . import __version__, auto_review
 from .admission import IntakeInFlightError, RepoAdmission, RunLiveError
+from .auto_report import collect as collect_auto_report, project_choices
+from .auto_window import ReportRange
 from .config import TOKEN_ENV, Config
 from .control_dir import (
     DEFAULT_RESPONDER,
@@ -423,6 +426,12 @@ class BearerAuthMiddleware:
         return None
 
 
+class AutoReviewRequest(BaseModel, extra="forbid"):
+    """An opaque receipt for a project-wide incremental read."""
+
+    receipt: str = Field(min_length=1, max_length=128)
+
+
 class LaunchRequest(BaseModel):
     """A dashboard launch selection for ``POST /api/runs`` (``launch`` field).
 
@@ -729,6 +738,7 @@ def create_app(
     one.
     """
     resolved = config if config is not None else Config.from_env()
+    review_secret = secrets.token_bytes(32)
 
     def load_repo_reads() -> tuple[tuple[ManagedRepo, ...], dict]:
         repos = tuple(discover_repos(resolved))
@@ -1101,6 +1111,74 @@ def create_app(
         continue to perform fresh discovery and readiness checks.
         """
         return repo_reads.payload()
+
+    @app.get("/api/auto/projects")
+    def get_auto_projects(response: Response) -> dict:
+        """Offer registered names without warming readiness or opening any run."""
+        response.headers["Cache-Control"] = "no-store"
+        return {"projects": project_choices(discover_repos(resolved))}
+
+    def auto_project(repo_id: str) -> tuple[ManagedRepo, list[ManagedRepo]]:
+        # Recheck membership even if a cached dashboard still offers a removed repo.
+        repos = discover_repos(resolved)
+        matches = [r for r in repos if r.name == repo_id]
+        if len(matches) != 1:
+            raise HTTPException(status_code=404, detail="Unknown Auto project.")
+        return matches[0], repos
+
+    @app.get("/api/repos/{repo_id}/auto-report")
+    def get_auto_report(
+        repo_id: str, request: Request, response: Response,
+        window: str | None = None, since: str | None = None, until: str | None = None,
+    ) -> dict:
+        """Local, read-only review of Auto-linked work in a registered project."""
+        query = request.query_params
+        if any(k not in {"window", "since", "until"} or len(query.getlist(k)) != 1
+               for k in query):
+            raise HTTPException(status_code=400, detail="Unexpected report filter.")
+        try:
+            period = ReportRange.parse(window, since, until)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        repo, repos = auto_project(repo_id)
+        generated = datetime.now(timezone.utc)
+        review_error = False
+        try:
+            reviewed = auto_review.reviewed_through(repo.path)
+        except auto_review.ReviewError:
+            reviewed = None
+            review_error = True
+        if period.mode == "since-review":
+            period = ReportRange("since-review", reviewed, generated)
+        try:
+            report = collect_auto_report(repo, repos, manager.runs_dir, period, now=generated)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="Unknown Auto run.") from exc
+        if report["available"] and period.mode == "since-review" and not review_error:
+            try:
+                report["receipt"] = auto_review.ticket(review_secret, repo.path, generated)
+            except auto_review.ReviewError:
+                review_error = True
+        report["review"] = (
+            dict(reviewed_through=reviewed, snapshot_at=generated, first_review=reviewed is None)
+            if period.mode == "since-review" and not review_error else None
+        )
+        report["review_error"] = review_error
+        response.headers["Cache-Control"] = "no-store"
+        return report
+
+    @app.post("/api/repos/{repo_id}/auto-report/review")
+    def mark_auto_reviewed(repo_id: str, body: AutoReviewRequest, response: Response) -> dict:
+        """Only the shared local reading position changes, never Auto or a run."""
+        repo, _ = auto_project(repo_id)
+        try:
+            stamp = auto_review.mark_reviewed(review_secret, repo.path, body.receipt)
+        except auto_review.ReviewError as exc:
+            raise HTTPException(
+                status_code=409, detail="Could not save review progress. Refresh the report and retry."
+            ) from exc
+        response.headers["Cache-Control"] = "no-store"
+        return {"reviewed_through": stamp}
 
     @app.get("/api/usage")
     def get_usage() -> dict:

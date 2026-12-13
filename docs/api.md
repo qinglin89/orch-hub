@@ -37,6 +37,9 @@ an authenticated request to `/openapi.json`.
 | Method/path | Purpose |
 |---|---|
 | `GET /api/repos` | Managed repos, launch readiness, latest commit, and housekeeping state |
+| `GET /api/auto/projects` | Registered project names with local Coord and Auto switch indicators |
+| `GET /api/repos/{repo_id}/auto-report` | Local Auto report for a registered project |
+| `POST /api/repos/{repo_id}/auto-report/review` | Explicitly acknowledge an incremental snapshot |
 | `GET /api/usage` | Display-only Claude and Codex subscription capacity |
 | `GET /api/tasks` | Active task inventory across all repos |
 | `GET /api/repos/{repo_id}/tasks` | Active task inventory for one repo |
@@ -54,6 +57,48 @@ After 30 seconds, reads return the last successful snapshot immediately while on
 background refresh updates it; a failed refresh keeps that snapshot. Task files,
 commit history, and orchestrator configuration are still read on each request.
 Run and intake starts always discover repos and check readiness afresh.
+
+### Auto reports and review progress
+
+The three Auto routes use the normal bearer header and fresh registry
+membership. They send `Cache-Control: no-store`. The dashboard selector
+prefers projects with Auto enabled. Only configured, registered lanes
+participate. The report matches local Hub run IDs and repo paths to Coord
+evidence and ignores path fields such as `control_dir` in run records.
+The reader uses the mandrel-coord Auto report v1 file formats directly.
+It never loads project scripts. A read is bounded to 16 MiB per file and
+64 MiB across the report. Inaccessible or malformed evidence can yield
+warnings alongside a partial report.
+
+The report accepts `window=latest` (default), `history`, `since-review`, a
+32-character lowercase hex Auto run ID or `range` with `since` and/or `until`.
+Date bounds alone imply `range`. Use ISO dates or timestamps and encode a
+literal plus sign as `%2B`. Zone-free values use host local time. The browser
+sends UTC instants. Unknown or repeated parameters and invalid intervals
+return 400. Unknown projects and unknown cycle IDs return 404.
+
+`available: false` indicates that the project's Coord directory is absent
+or inaccessible. A successful read includes `auto_runs`, selected-cycle
+metadata, `summary`, `tasks`, `questions`, `events`, `policy`, `usage`,
+`pending_at_stop`, `snapshot`, `held`, `dependencies` and `warnings`.
+The [dashboard guide](dashboard.md#auto-run-reports) explains the counts.
+The selected cycle uses Coord's UTF-8 journal offsets where available.
+The end event belongs to its cycle even when ordinary time filters would
+exclude it. Legacy records without reliable IDs use `window=available`.
+
+An incremental GET supplies `review.snapshot_at` and an opaque `receipt`.
+Only explicit confirmation sends `{"receipt":"<value from that GET>"}`
+to the review POST. The server verifies the snapshot against the registered
+project and returns `reviewed_through`. A stale receipt after a server restart,
+a mismatched project or an unsafe cursor produces a 409. Refresh before
+retrying. When progress is unreadable, the report flags `review_error`
+and withholds the receipt.
+
+This POST writes only local review progress. The cursor is
+`~/.mandrel-coord/reviews/<key>.json`, version 1. The key is SHA-256 of the
+UTF-8 real absolute project path. Writers take an exclusive flock on
+`<key>.lock`, reread and advance monotonically by atomic replacement with
+mode 0600. GET requests create neither directories nor locks.
 
 ### Readiness payload
 

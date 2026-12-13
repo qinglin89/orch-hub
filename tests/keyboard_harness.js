@@ -733,6 +733,15 @@ function flush() {
 // within the same drain (else a chained poll would spin forever) — it lands in a
 // new slot and only fires on the next runTimers(). Null out fired slots like
 // clearTimeout so setTimeout's 1-based ids stay stable.
+// How many timers are currently scheduled. Fired and cleared slots are nulled,
+// so this counts live work only — enough to prove a view did (or did not) start a
+// poll without firing anything and disturbing the page under test.
+function pendingTimers() {
+  var n = 0;
+  for (var i = 0; i < TIMERS.length; i++) if (TIMERS[i]) n++;
+  return n;
+}
+
 function runTimers() {
   var snapshot = [];
   for (var i = 0; i < TIMERS.length; i++)
@@ -5333,6 +5342,78 @@ async function scenarioLoginPaste() {
   check("paste: Connect still signs in after a paste session", !doc.getElementById("token-input"), "still on the login gate");
 }
 
+
+async function scenarioAutoReport() {
+  const path = "/api/repos/" + REPO + "/auto-report";
+  const when = "2026-01-01T00:00:00Z";
+  const choices = { projects: [{ name: REPO, enabled: true }, { name: "empty" }] };
+  const data = {
+    available: true, auto: true, generated: when, window: "available", auto_runs: [],
+    tasks: [{ run: RUN, id: TASK, lane: 1, result: "waiting", start: when, questions: 1,
+      title: "A task", status: "blocked", at_end: "waiting", dev: 2, review: 1, changes: 0 }],
+    questions: [{ run: RUN, task: TASK, seq: 1, at: when, kind: "blocked", who: "pending",
+      question: "Full text <script>unsafe</script>", open_at_end: true, asked_here: true,
+      issues: [], wait_seconds: 95, basis: "Evidence" }],
+    events: [{ event: "pause", actor: "claude", lane: "-", task: "-", at: when, body: "Checkpoint" }],
+    summary: { runs: 1, tasks: 1, ended: 0, completed: 0, split: 0, failed: 0, questions: 1,
+      planning: 0, owner: 0, outstanding: 1, open_runs: 1, dev: 2, review: 1, changes: 0, unverified: 0 },
+    held: [], usage: [], policy: {}, snapshot: { policy: {}, usage: [] },
+    dependencies: [], warnings: [], pending_at_stop: [],
+  };
+  route("GET", "/api/auto/projects", choices);
+  route("GET", path, function (url) {
+    return url.endsWith("since-review")
+      ? Object.assign({}, data, { window: "since-review", receipt: "signed-reading" }) : data;
+  });
+  route("POST", path + "/review", { reviewed_through: when });
+  route("GET", "/api/repos/empty/auto-report", { available: false, warnings: [] });
+  const id = (name) => doc.getElementById("ar-" + name);
+  await navigate("#/auto");
+  eq("auto: route heading", doc.title, "Auto run report · orch-hub");
+  activeIs("auto: heading receives focus", pageHeading());
+  checkOutline("Auto");
+  eq("auto: default selects latest", lastCall("GET", path).url, path + "?window=latest");
+  eq("auto: no script in evidence", doc.querySelectorAll("#view script").length, 0);
+  check("auto: no polling", !pendingTimers(), "background activity");
+  check("auto: historical fallback visible", doc.querySelector(".ar-summary").textContent.includes("Available history"),
+    "missing history label");
+  check("auto: wait at cutoff visible", id("decisions").textContent.includes("1m 35s"),
+    "missing question wait");
+  pressEnter(doc.querySelector(".ar-attention button"));
+  check("auto: alert expands the question", id("q-0").open, "closed");
+  activeIs("auto: alert focuses the disclosure", id("q-0").querySelector("summary"));
+  pressEnter(id("q-0").querySelector("button"));
+  check("auto: execution evidence opens in tasks", id("t-0").open && !id("tasks").hidden, "closed");
+  pressEnter(doc.querySelector('.ar-tabs [data-pane="timeline"]'));
+  check("auto: keyboard switches to journal", !id("timeline").hidden && id("tasks").hidden, "wrong pane");
+  choose(id("window"), "range");
+  check("auto: opens custom dates", !id("dates").hidden, "hidden");
+  type(id("since"), "2026-01-02T00:00");
+  type(id("until"), "2026-01-01T00:00");
+  pressEnter(doc.querySelector('#ar-filter button[type="submit"]'));
+  check("auto: reversed bounds explained", !!id("date-error").textContent, "no error");
+  choose(id("window"), "since-review");
+  await navigate(location.hash);
+  eq("auto: incremental selector", lastCall("GET", path).url, path + "?window=since-review");
+  pressEnter(id("refresh"));
+  await flush();
+  eq("auto: refresh never advances progress", countCalls("POST", path + "/review"), 0);
+  pressEnter(id("mark"));
+  await flush();
+  eq("auto: explicit acknowledgment sends only receipt",
+    JSON.stringify(lastCall("POST", path + "/review").body), '{"receipt":"signed-reading"}');
+  check("auto: marked progress announced", id("progress").textContent.includes("Reviewed through"), "no progress");
+  choose(id("project"), "empty");
+  await navigate(location.hash);
+  check("auto: no data retains the selector", !!id("project") && !id("mark"), "missing picker");
+  const release = defer("GET", path);
+  await navigate("#/auto");
+  await navigate("#/tasks");
+  await release();
+  eq("auto: stale reads never repaint", doc.title, "Tasks · orch-hub");
+}
+
+
 /* --------------------------------------------------------------- run them */
 
 (async function main() {
@@ -5349,6 +5430,7 @@ async function scenarioLoginPaste() {
     await scenarioViewLayout();
     await scenarioTaskEval();
     await scenarioReportFeed();
+    await scenarioAutoReport();
     await scenarioStaleRoute();
     await scenarioRunHistory();
     await scenarioRunHistoryPaging();

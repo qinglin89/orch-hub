@@ -205,6 +205,7 @@ surfaces are:
 - repo and task inventory, including readiness and blockers;
 - task run controls, questions, session context, and logs;
 - paged run history with recorded launch configuration;
+- [Auto run reports](docs/dashboard.md#auto-run-reports) with project-wide review progress
 - confirmed-only remote task intake;
 - per-task evaluation and the global report feed.
 

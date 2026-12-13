@@ -42,6 +42,7 @@ replacement for that network boundary.
 | Tasks | Cross-repo active task inventory with repo, status, text, and blocker filters |
 | Task detail | Task frontmatter/body, current or recent run, session context, Start/Stop controls, logs, and pending questions |
 | Runs | Cursor-paged history grouped by repo/task, including session rollups and authoritative launch snapshots |
+| Auto | Auto cycles, changes since the last review, task and decision evidence, usage and the planner timeline |
 | Log view | Bounded recent tail for ended runs or a bearer-authenticated live SSE stream |
 | Intake review | Draft/revise/confirm/cancel lifecycle with a metadata-only audit trail |
 | Task evaluation | Layer 1 metrics, optional Layer 2 reports, evidence/provenance, and evaluation history |
@@ -50,6 +51,46 @@ replacement for that network boundary.
 The Overview refreshes while visible. Missing subscription-usage data degrades
 only its own panel; evaluation failures remain isolated to history and
 evaluation surfaces. Neither becomes repo health or a launch gate.
+
+## Auto run reports
+
+Open **Auto** (`#/auto`) or follow **Auto run report** from Runs or a repo
+detail page. Choose a registered project and a report window. **Refresh**
+reads the local records again. Reading a report makes no model calls and
+does not wake the planner, answer a question, dispatch work or control Auto.
+
+- **Current or latest cycle** selects the active `auto_run_id`, otherwise
+  the most recently ended cycle. A pause, release, resumption, takeover,
+  client change, task split or midnight can all occur in one cycle. Pick
+  a dated cycle in the same menu to inspect an earlier one.
+- **Available history** is the fallback when Coord has no reliable cycle
+  record. A legacy cap stop can identify outstanding questions at that
+  instant. The start of a driver's tenure cannot establish the start of Auto.
+  An interrupted cycle's end is an upper bound. Partial cycles are labeled.
+- **Since last review** spans every cycle of the selected project. The first
+  read starts with all available history. **Mark as reviewed** advances the
+  shared local cursor through the start of that snapshot. Refreshing alone
+  leaves it unchanged. Activity during reading belongs to the next review.
+  Delayed records bearing earlier timestamps remain visible in **All available
+  history** and **Custom dates**. The dashboard and Coord CLI share progress
+  when running under the same host account for the same real project path.
+- **Custom dates** uses the displayed browser time zone. The start is
+  inclusive and the end exclusive. Either bound can be left empty.
+
+Each start, end, question and reply counts at its own timestamp. An earlier
+question can provide context for a new answer without counting as a new
+question. Outstanding questions include carry-ins. Session totals use the
+full sessions of runs started in the window. Change requests come from the
+current task files, counted once per started task ID.
+
+Use **Needs attention** to jump to evidence. **Decisions** shows the original
+question, Hub receipt, responder, planner basis when recorded and wait time.
+A planner journal entry alone cannot confirm delivery. **Tasks** shows split
+and continuation details, run IDs and log links. **Timeline** includes the
+closing event of a selected cycle. **Usage & policy** separates the selected
+cycle's readings from the latest project snapshot. Holds, blockers, task
+files and subsequent replies can change after a stop. An absent end record
+does not establish process liveness. Keep these reports private.
 
 ## First run: adding a repo
 

@@ -2424,10 +2424,10 @@ def test_report_feed_route_and_entry_are_wired():
     # the two runless pages keep it: a report needs no related run and outlives
     # the run records it was built from, so a feed-holding hub can have zero runs.
     assert "function historyHead(data) {" in body
-    assert (
-        'return pageTitle("Run history") + reportsEntryLink(data.evaluation_enabled);'
-        in body
-    )
+    head = body.split("function historyHead(data) {", 1)[1].split("\n  }", 1)[0]
+    assert 'pageTitle("Run history")' in head
+    assert 'href="#/auto"' in head
+    assert "reportsEntryLink(data.evaluation_enabled)" in head
     runs_view = body[body.index("async function renderRuns(cursor)") :]
     runs_view = runs_view[: runs_view.index("function renderRunTask")]
     assert runs_view.count("historyHead(data)") == 3
