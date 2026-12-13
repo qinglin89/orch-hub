@@ -1099,7 +1099,7 @@ def create_app(
         )
 
     @app.get("/api/repos")
-    def get_repos() -> dict:
+    def get_repos(checkout: str | None = None) -> dict:
         """List managed repos with readiness, latest commit, and housekeeping.
 
         Identical to CLI ``repos --json`` (both go through ``repos_payload``):
@@ -1110,6 +1110,14 @@ def create_app(
         refreshed in the background after 30 seconds; run and intake starts
         continue to perform fresh discovery and readiness checks.
         """
+        if checkout is not None:
+            # A freshly registered worktree may be absent from the dashboard
+            # for a full refresh window. Only inspect registered matches.
+            # The caller must still match the exact path and require one hit.
+            return repos_payload(
+                (repo, check_readiness(repo, resolved))
+                for repo in discover_repos(resolved) if repo.path.name == checkout
+            )
         return repo_reads.payload()
 
     @app.get("/api/auto/projects")

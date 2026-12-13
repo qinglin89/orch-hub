@@ -416,3 +416,23 @@ def test_usage_boundaries_and_later_account_query(hub):
     events[-1]["usage"] = [dict(last, at=END)]
     put(c / "auto-runs" / (FIRST + ".json"), record)
     assert read(client)["usage_at_stop"] == []
+
+
+def test_reconciled_dispatch_before_open_uses_only_the_on_sample(hub):
+    client, root, _, _ = hub
+    path = root / ".coord" / "auto-runs" / (FIRST + ".json")
+    sample = dict(name="codex", used="20", cap="25", at=START)
+    events = [event(START, "dispatch", reason="reconciled", run_id=RID),
+              event("2026-01-01T22:00:00Z", "on", usage=[sample]),
+              event(ASK, "usage", usage=[dict(sample, used="21", at=ASK)]),
+              event(OFF, "off", reason="usage-cap")]
+    record = cycle(events=events, partial=True)
+    put(path, record)
+    assert [r["used"] for r in read(client)["usage_at_start"]] == [20]
+    events[0]["reason"] = "other"
+    put(path, record)
+    assert read(client)["usage_at_start"] == []
+    events[0]["reason"] = "reconciled"
+    events[1]["usage"] = [dict(sample, at=ASK)]
+    put(path, record)
+    assert read(client)["usage_at_start"] == []

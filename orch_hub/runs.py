@@ -8,6 +8,7 @@ subprocess side of the orchestrator contract
 
     <data_dir>/runs/<run_id>/
         run.json      hub-owned run record (atomic rewrite on updates)
+        exit.json     detached waiter's observed exit code and run identity
         control/      the --control-dir file channel, fresh per run
         spawn.out     subprocess stdout+stderr (startup-failure diagnosis)
         protocol.json the deployed protocol identity, captured before the spawn
@@ -27,12 +28,9 @@ Each run launches the target repo's own deployed orchestrator:
 
 with ``cwd=<repo>`` and ``start_new_session=True``: hub restarts never kill
 runs, and ``caffeinate -i`` keeps the laptop awake for the run's duration
-(caffeinate forwards the orchestrator's exit code, so its pid/status track
-the run). Run state is file-backed — a fresh :class:`RunManager` reattaches
-by scanning run dirs and probing pid liveness; the in-memory process handles
-exist only to capture exit codes of runs that end while the hub is alive.
-Runs that end while the hub is down keep ``exit_code=None`` and classify
-from the control-dir stop signals and task frontmatter alone.
+through a detached waiter. Its PID tracks the run. On reattachment, a dead
+waiter can supply the observed exit code from its run-specific receipt.
+Legacy or unverified exits remain unknown.
 
 Launches fail closed: the existing readiness checker and task-store
 inventory gate every start, and one repo never has two live runs. The one
@@ -63,6 +61,7 @@ from typing import BinaryIO, Protocol
 from .admission import RepoAdmission
 from .config import Config
 from .control_dir import pending_questions, request_stop, stop_answered, stop_requested
+from .exit_receipt import WAITER, read_exit
 from .history import (
     KIND_ANSWER_RECORDED,
     KIND_RUN_ENDED,
@@ -233,8 +232,11 @@ def _default_spawner(
     env: Mapping[str, str],
     start_new_session: bool,
 ) -> ProcessHandle:
+    # Keep the public argv as the exact command being supervised. Never
+    # launch through a shell or depend on the Hub package in the repo venv.
     return subprocess.Popen(
-        list(argv),
+        [str(cwd / ORCHESTRATOR_PYTHON), "-I", "-S", "-B", "-c", WAITER,
+         str(Path(stdout.name).parent.resolve()), *argv],
         cwd=str(cwd),
         env=dict(env),
         stdin=subprocess.DEVNULL,
@@ -988,9 +990,9 @@ class RunManager:
         elif record.pid is not None and self._pid_probe(record.pid):
             return record
         else:
-            # Ended while this manager was not the parent (hub restart):
-            # the exit status is unrecoverable, only the end itself is known.
-            updated = replace(record, ended_ts=self._clock().isoformat())
+            # Never substitute an archive, a log line or a session's exit.
+            updated = replace(record, ended_ts=self._clock().isoformat(),
+                              exit_code=read_exit(run_dir, record))
         _write_record(run_dir, updated)
         append_event(
             run_dir,

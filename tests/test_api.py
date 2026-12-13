@@ -236,6 +236,29 @@ def test_actions_use_fresh_discovery_not_repo_display_cache(monkeypatch, endpoin
     assert discoveries == [FAKE_CONFIG, FAKE_CONFIG]
 
 
+def test_registered_worktree_readiness_bypasses_dashboard_cache(monkeypatch):
+    old, new = make_repo("old"), make_repo("new")
+    repos = [old]
+    checked = []
+    def check(repo, config):
+        checked.append(repo)
+        return ReadinessReport((ReadinessCheck("repo_path_exists", True, "ok"),))
+
+    monkeypatch.setattr(api, "discover_repos", lambda config: list(repos))
+    monkeypatch.setattr(api, "check_readiness", check)
+    monkeypatch.setattr(api, "latest_commit", lambda repo: None)
+    client = build_client()
+    cached = client.get("/api/repos").json()
+    repos.append(new)
+    checked.clear()
+    result = client.get("/api/repos", params={"checkout": new.path.name}).json()["repos"]
+    assert len(result) == 1 and result[0]["path"] == str(new.path)
+    assert result[0]["readiness"]["ready"]
+    assert client.get("/api/repos?checkout=unknown").json() == {"repos": []}
+    assert checked == [new]
+    assert client.get("/api/repos").json() == cached
+
+
 def test_repo_read_cache_coalesces_refreshes_and_keeps_data_after_failure():
     now = [0.0]
     pending = []

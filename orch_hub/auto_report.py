@@ -151,8 +151,23 @@ def _boundary(data: dict, kind: str, at: datetime | None, policy: dict) -> list[
     """Only frozen evidence from this cycle may describe start or stop."""
     if not at or (kind == "off" and data.get("end_reason") == "interrupted"):
         return []
-    event = next((e for e in _rows(data.get("events"))
-                  if e.get("kind") == kind and instant(e.get("at")) == at), {})
+    events = _rows(data.get("events"))
+    event = next((e for e in events if e.get("kind") == kind and instant(e.get("at")) == at), {})
+    # v1 could bind legacy dispatches before recording the opening sample.
+    # Retain the original partial flag and never use a later account reading.
+    if not event and kind == "on" and data.get("partial") is True:
+        openings = [i for i, e in enumerate(events) if e.get("kind") == "on"]
+        if len(openings) == 1 and openings[0] > 0:
+            i = openings[0]
+            opened = instant(events[i].get("at"))
+            end = instant(data.get("ended_at"))
+            if (opened and at <= opened and (not end or opened <= end)
+                    and instant(events[0].get("at")) == at and events[i].get("driver")
+                    and all(e.get("kind") == "dispatch" and e.get("reason") == "reconciled"
+                            and e.get("driver") == events[i]["driver"]
+                            and e.get("client") == events[i].get("client")
+                            for e in events[:i])):
+                event = events[i]
     client = event.get("client") or policy.get("client")
     rows = event.get("usage", data.get("usage") if kind == "off" else [])
     return [r for row in _rows(rows) if (r := _usage(row)) and r["at"] and r["at"] <= at
