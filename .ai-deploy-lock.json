@@ -1,5 +1,5 @@
 {
-  "canonical_payload_sha256": "6b9a0038278d87ca1df8ba1c9332cc5f9a2b1c304d78e6afb203d5616d0a2567",
+  "canonical_payload_sha256": "df403f3fa701863ef218cb171b98516170e4d79b5bd6c6872298193d4ce8273d",
   "deployed_files": [
     {
       "canonical_relative_path": "canonical/meta/init.md",
@@ -243,8 +243,8 @@
     },
     {
       "canonical_relative_path": "canonical/orchestrator/orchestrator.py",
-      "canonical_sha256": "64e210a88126497eca658ebdcb4481fb8a26ea1f40bb54dc76c267d1d3e137d0",
-      "canonical_size_bytes": 185471,
+      "canonical_sha256": "cdaec84aa52c9a93d811730877a70e3b8aafdca0017ec85344e561be00127383",
+      "canonical_size_bytes": 186246,
       "target_relative_path": ".mandrel/orchestrator/orchestrator.py"
     },
     {
@@ -711,8 +711,8 @@
     },
     {
       "canonical_relative_path": "canonical/orchestrator/test_loop_mock.py",
-      "canonical_sha256": "93934871bfa7581fd48f675388766edc7d3354a192d2710741f08d2ae838f2ae",
-      "canonical_size_bytes": 165314,
+      "canonical_sha256": "ab2a9904b185d29aa0a7c48253f0eb47d2df10962278cacff0c8ccb209c56c21",
+      "canonical_size_bytes": 165781,
       "target_relative_path": ".mandrel/orchestrator/test_loop_mock.py"
     },
     {
@@ -723,6 +723,6 @@
     }
   ],
   "schema_version": 1,
-  "source_git_commit": "a1cb43eba72d189206b4286a88ac6504c05a0d7b",
+  "source_git_commit": "03dd158f2b982eefba92a08fc281512652610808",
   "source_repo": "mandrel"
 }
