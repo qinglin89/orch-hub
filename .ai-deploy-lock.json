@@ -1,5 +1,5 @@
 {
-  "canonical_payload_sha256": "b3dd4d92014d33c25919c9a5bbfb4df8d50f22a68d0687147cbaaf7e767782eb",
+  "canonical_payload_sha256": "6b9a0038278d87ca1df8ba1c9332cc5f9a2b1c304d78e6afb203d5616d0a2567",
   "deployed_files": [
     {
       "canonical_relative_path": "canonical/meta/init.md",
@@ -237,14 +237,14 @@
     },
     {
       "canonical_relative_path": "canonical/orchestrator/README.md",
-      "canonical_sha256": "96c5a58eefe08aa04397404735762608e2c48052e9af7d7ab02cc87552a7e75e",
-      "canonical_size_bytes": 46208,
+      "canonical_sha256": "a8e00ae282bc4f6ec55d1f58d95668ef23b78e2f915088f02665573d79be60c1",
+      "canonical_size_bytes": 46697,
       "target_relative_path": ".mandrel/orchestrator/README.md"
     },
     {
       "canonical_relative_path": "canonical/orchestrator/orchestrator.py",
-      "canonical_sha256": "4c5c694eb5858f3557c2424f79ad4bd8bc4a9aad6fb0e2cee8c7bee8a7983f60",
-      "canonical_size_bytes": 182033,
+      "canonical_sha256": "64e210a88126497eca658ebdcb4481fb8a26ea1f40bb54dc76c267d1d3e137d0",
+      "canonical_size_bytes": 185471,
       "target_relative_path": ".mandrel/orchestrator/orchestrator.py"
     },
     {
@@ -711,8 +711,8 @@
     },
     {
       "canonical_relative_path": "canonical/orchestrator/test_loop_mock.py",
-      "canonical_sha256": "3debf9d3911f242cc7dab6bf9572b3f9a799d62d5c507493b45635e929ee6cef",
-      "canonical_size_bytes": 163316,
+      "canonical_sha256": "93934871bfa7581fd48f675388766edc7d3354a192d2710741f08d2ae838f2ae",
+      "canonical_size_bytes": 165314,
       "target_relative_path": ".mandrel/orchestrator/test_loop_mock.py"
     },
     {
@@ -723,6 +723,6 @@
     }
   ],
   "schema_version": 1,
-  "source_git_commit": "b5cd6fb82f74d1152bb62620256665fd78a962ac",
+  "source_git_commit": "a1cb43eba72d189206b4286a88ac6504c05a0d7b",
   "source_repo": "mandrel"
 }
